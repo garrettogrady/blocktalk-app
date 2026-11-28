@@ -6,6 +6,9 @@ struct ShareInviteView: View {
     @State private var error: String?
     @State private var showShareSheet = false
     @State private var shareCode: String?
+    /// True while new sign-ups still need a code (Supabase/00041). After
+    /// launch this screen just shares the app.
+    @State private var prelaunchOpen = true
 
     var body: some View {
         ScrollView {
@@ -20,7 +23,7 @@ struct ShareInviteView: View {
                         .foregroundStyle(.red)
                 }
 
-                if !codes.isEmpty {
+                if prelaunchOpen, !codes.isEmpty {
                     codesList
                 }
             }
@@ -30,9 +33,14 @@ struct ShareInviteView: View {
         .navigationTitle("Invite Friends")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .task { await loadCodes() }
+        .task {
+            prelaunchOpen = await LaunchState.isPrelaunchOpen()
+            if prelaunchOpen { await loadCodes() }
+        }
         .sheet(isPresented: $showShareSheet) {
-            if let shareCode {
+            if !prelaunchOpen {
+                ShareSheet(items: [openShareMessage])
+            } else if let shareCode {
                 ShareSheet(items: [shareMessage(for: shareCode)])
             }
         }
@@ -45,7 +53,9 @@ struct ShareInviteView: View {
                 .foregroundStyle(Color.btLime)
                 .tracking(2)
 
-            Text("BlockTalk is invite-only. Share a code with someone to let them in.")
+            Text(prelaunchOpen
+                 ? "BlockTalk is invite-only. Share a code with someone to let them in."
+                 : "BlockTalk is open to everyone. Invite as many friends as you like, no code needed.")
                 .font(BTFont.body(size: 15))
                 .foregroundStyle(Color.btText2)
                 .lineSpacing(3)
@@ -54,15 +64,15 @@ struct ShareInviteView: View {
 
     private var generateButton: some View {
         Button {
-            generateAndShare()
+            if prelaunchOpen { generateAndShare() } else { showShareSheet = true }
         } label: {
             HStack(spacing: BTSpacing.sm) {
                 if isGenerating {
                     ProgressView().tint(Color.btOnAccent)
                 } else {
-                    Image(systemName: "plus.circle.fill")
+                    Image(systemName: prelaunchOpen ? "plus.circle.fill" : "square.and.arrow.up")
                         .font(.system(size: 16))
-                    Text("Generate & Share Invite")
+                    Text(prelaunchOpen ? "Generate & Share Invite" : "Share BlockTalk")
                         .font(BTFont.bodyBold(size: 14))
                         .tracking(0.3)
                 }
@@ -123,12 +133,24 @@ struct ShareInviteView: View {
 
     private func shareMessage(for code: String) -> String {
         """
-        Join me on BlockTalk — the anonymous, hyperlocal app for NYC neighborhoods. \
+        Join me on BlockTalk, the anonymous, hyperlocal app for NYC neighborhoods. \
         Talk about where you actually are.
 
         1. Download BlockTalk from the App Store
         2. Sign in with Apple
         3. Enter this invite code: \(code)
+
+        See you on the block!
+        """
+    }
+
+    private var openShareMessage: String {
+        """
+        Join me on BlockTalk, the anonymous, hyperlocal app for NYC neighborhoods. \
+        Talk about where you actually are.
+
+        1. Download BlockTalk from the App Store
+        2. Sign in with Apple
 
         See you on the block!
         """

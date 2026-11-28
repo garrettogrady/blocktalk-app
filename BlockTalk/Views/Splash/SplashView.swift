@@ -32,6 +32,10 @@ struct SplashView: View {
     @Environment(NeighborhoodCache.self) private var neighborhoodCache
     @Environment(EnrollmentStore.self) private var enrollments
     @State private var isSigningIn = false
+    /// Whether sign-up still needs a code. Nil until the database answers, and
+    /// the pre-launch note stays hidden until then.
+    @State private var prelaunchOpen: Bool?
+    @Environment(\.openURL) private var openURL
     @State private var legalDoc: LegalDocRef?
     /// Surfaced when sign-in fails after Apple auth — otherwise the spinner just
     /// vanishes and the user is left on the landing with no feedback.
@@ -157,6 +161,23 @@ struct SplashView: View {
 
                 Spacer()
 
+                // Pre-launch note: says up front that a code is needed.
+                if prelaunchOpen == true {
+                    VStack(spacing: BTSpacing.xs) {
+                        Text("PRE-LAUNCH")
+                            .font(BTFont.monoBold(size: 11))
+                            .foregroundStyle(Color.btLime)
+                            .tracking(2)
+                        Text("BlockTalk is in pre-launch. You'll need a code to get in.")
+                            .font(BTFont.body(size: 14))
+                            .foregroundStyle(Color.btText)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, BTSpacing.xxl)
+                    .padding(.bottom, BTSpacing.lg)
+                }
+
                 // Apple Sign In
                 if appState.forceOnboarding {
                     appleSignInButton { startOnboarding() }
@@ -181,6 +202,19 @@ struct SplashView: View {
                     .padding(.bottom, BTSpacing.lg)
                 }
 
+                // The way in for people without a code: the website quiz.
+                if prelaunchOpen == true {
+                    Button {
+                        openURL(LaunchState.surveyURL)
+                    } label: {
+                        (Text("No code? ").foregroundStyle(Color.btText2)
+                         + Text("Take the survey to get one").foregroundStyle(Color.btLime).underline())
+                            .font(BTFont.body(size: 13))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, BTSpacing.lg)
+                }
+
                 // Legal text — lifted above Apple's bottom-left logo/Legal strip.
                 Text(legalText)
                     .font(BTFont.body(size: 10))
@@ -195,6 +229,7 @@ struct SplashView: View {
                     })
                     .padding(.horizontal, BTSpacing.xxxl)
                     .padding(.bottom, 46)
+                    .task { prelaunchOpen = await LaunchState.prelaunchOpenIfKnown() }
                     .sheet(item: $legalDoc) { doc in
                         NavigationStack {
                             LegalDocView(title: doc.title, markdown: doc.markdown)
@@ -382,8 +417,9 @@ struct SplashView: View {
                             await enrollments.load(userId: user.id)
                             appState.advanceTo(.app)
                         } else {
-                            // New user — invite code, then how it works, then profile
-                            appState.advanceTo(.inviteCode)
+                            // New user: invite code (pre-launch only), then how it
+                            // works, then profile
+                            appState.advanceTo(await LaunchState.isPrelaunchOpen() ? .inviteCode : .how)
                         }
                     } catch {
                         print("Sign in error: \(error)")

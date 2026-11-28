@@ -154,61 +154,52 @@ final class AuthorityTests: XCTestCase {
     }
 }
 
-final class DayOneStoreTests: XCTestCase {
-    private let alice = UUID()
-    private let bob = UUID()
-    private let les = UUID()
-    private let fidi = UUID()
+final class EarlyMemberTests: XCTestCase {
+    func testDayOneBannerShowsOnceForEarlyMembersOnly() {
+        let suite = "DayOneBannerTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let me = UUID(), other = UUID()
 
-    @MainActor
-    func testLookupAndPerNeighborhoodCounts() {
-        let store = DayOneStore()
-        store.apply([
-            DayOneSlot(neighborhoodId: les, rank: 1, userId: alice, shortCode: "LES"),
-            DayOneSlot(neighborhoodId: fidi, rank: 1, userId: bob, shortCode: "FIDI"),
-            DayOneSlot(neighborhoodId: les, rank: 2, userId: UUID(), shortCode: "LES"),
-        ])
-        XCTAssertEqual(store.rank(for: alice), 1)
-        XCTAssertEqual(store.slot(for: bob)?.shortCode, "FIDI")
-        XCTAssertNil(store.slot(for: UUID()))
-        XCTAssertEqual(store.claimed(in: les), 2)
-        XCTAssertEqual(store.remaining(in: les), 48)
-        XCTAssertEqual(store.remaining(in: fidi), 49)
-        XCTAssertEqual(store.remaining(in: UUID()), DayOneSlot.capacity, "an untouched neighborhood has all fifty")
-        XCTAssertTrue(store.loaded)
+        XCTAssertTrue(DayOneBannerTracker.shouldShow(userId: me, earlyMember: true, defaults: defaults))
+        XCTAssertFalse(DayOneBannerTracker.shouldShow(userId: me, earlyMember: false, defaults: defaults))
+        XCTAssertFalse(DayOneBannerTracker.shouldShow(userId: me, earlyMember: nil, defaults: defaults))
+
+        DayOneBannerTracker.markDismissed(userId: me, defaults: defaults)
+        XCTAssertFalse(DayOneBannerTracker.shouldShow(userId: me, earlyMember: true, defaults: defaults))
+        // Dismissal is per account, not per phone.
+        XCTAssertTrue(DayOneBannerTracker.shouldShow(userId: other, earlyMember: true, defaults: defaults))
     }
 
-    @MainActor
-    func testDeletedAccountKeepsItsSlot() {
-        let store = DayOneStore()
-        store.apply([DayOneSlot(neighborhoodId: les, rank: 1, userId: nil),
-                     DayOneSlot(neighborhoodId: les, rank: 2, userId: alice)])
-        XCTAssertEqual(store.remaining(in: les), 48, "a vacated slot is not refilled")
-        XCTAssertEqual(store.rank(for: alice), 2)
-    }
-
-    func testDecodesSupabaseShape() throws {
+    func testPostAuthorDecodesEarlyMember() throws {
         let json = """
-        [{"neighborhood_id": "\(les.uuidString)", "rank": 1, "user_id": "\(alice.uuidString)",
-          "user": {"username": "orchardst"}, "neighborhood": {"short_code": "LES", "name": "Lower East Side"}},
-         {"neighborhood_id": "\(fidi.uuidString)", "rank": 2, "user_id": null, "user": null, "neighborhood": null}]
+        [{"username": "orchardst", "user_number": 212, "aura": 5, "early_member": true, "home": {"short_code": "LES"}},
+         {"username": "latecomer", "user_number": 9001, "aura": 0, "early_member": false, "home": null},
+         {"username": "oldpayload", "user_number": 7, "home": null}]
         """.data(using: .utf8)!
-        let slots = try JSONDecoder().decode([DayOneSlot].self, from: json)
-        XCTAssertEqual(slots[0].neighborhoodId, les)
-        XCTAssertEqual(slots[0].rank, 1)
-        XCTAssertEqual(slots[0].userId, alice)
-        XCTAssertEqual(slots[0].username, "orchardst")
-        XCTAssertEqual(slots[0].shortCode, "LES")
-        XCTAssertEqual(slots[0].neighborhoodName, "Lower East Side")
-        XCTAssertNil(slots[1].userId)
-        XCTAssertNil(slots[1].shortCode)
+        let authors = try JSONDecoder().decode([PostAuthor].self, from: json)
+        XCTAssertEqual(authors[0].earlyMember, true)
+        XCTAssertEqual(authors[1].earlyMember, false)
+        XCTAssertNil(authors[2].earlyMember, "a payload without the column shows no badge instead of failing")
     }
 
-    @MainActor
-    func testEmptyStoreShowsNothing() {
-        let store = DayOneStore()
-        XCTAssertFalse(store.loaded)
-        XCTAssertNil(store.slot(for: alice))
-        XCTAssertEqual(store.remaining(in: les), DayOneSlot.capacity)
+    func testReplyAuthorDecodesEarlyMember() throws {
+        let json = """
+        [{"username": "orchardst", "user_number": 212, "early_member": true, "home": {"short_code": "LES"}},
+         {"username": "oldpayload", "user_number": 7, "home": null}]
+        """.data(using: .utf8)!
+        let authors = try JSONDecoder().decode([ReplyAuthor].self, from: json)
+        XCTAssertEqual(authors[0].earlyMember, true)
+        XCTAssertNil(authors[1].earlyMember)
+    }
+
+    func testUserNeverSendsEarlyMemberOnInsert() throws {
+        let json = """
+        {"id": "\(UUID().uuidString)", "username": "newbie", "user_number": 300}
+        """.data(using: .utf8)!
+        let user = try JSONDecoder().decode(BlockTalkUser.self, from: json)
+        XCTAssertNil(user.earlyMember)
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(user)) as? [String: Any]
+        XCTAssertNil(sent?["early_member"], "the database decides this, the app must not send it")
     }
 }
