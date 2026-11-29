@@ -18,17 +18,14 @@ struct AuthorityBadge: View {
     }
 }
 
-/// Permanent chip for the first 50 accounts to post from a neighborhood (Day
-/// One). Same capsule and type as AuthorityBadge so it reads as native; gold
-/// is used for nothing else in the app, so it reads as rare. Text only: no
-/// glyph survives 9pt legibly. Pass `shortCode` only when the slot's
-/// neighborhood differs from the author's current home, so the chip never
-/// claims a neighborhood the home badge contradicts.
+/// Permanent chip for every account created before launch (Supabase/00041).
+/// Same capsule and type as AuthorityBadge so it reads as native; gold is
+/// used for nothing else in the app, so it reads as rare. Text only: no glyph
+/// survives 9pt legibly. Display only: it shows on posts, replies and the
+/// You-tab header, and nothing opens when it is tapped.
 struct DayOneBadge: View {
-    var shortCode: String? = nil
-
     var body: some View {
-        Text(shortCode.map { "DAY ONE · \($0.uppercased())" } ?? "DAY ONE")
+        Text("DAY ONE")
             .font(BTFont.monoBold(size: 9))
             .tracking(0.63)
         .lineLimit(1)
@@ -49,11 +46,6 @@ struct DayOneBadge: View {
             HStack(spacing: 6) {
                 DayOneBadge()
                 AuthorityBadge(level: AuthorityLevel(index: 5))
-                HomeBadge(shortCode: "LES")
-            }
-            HStack(spacing: 6) {
-                DayOneBadge(shortCode: "FIDI")
-                AuthorityBadge(level: AuthorityLevel(index: 2))
                 HomeBadge(shortCode: "LES")
             }
         }

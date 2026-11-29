@@ -7,7 +7,6 @@ struct ReplyNode: View {
 
     @Environment(AppState.self) private var appState
     @Environment(ContentEditStore.self) private var edits
-    @Environment(DayOneStore.self) private var dayOne: DayOneStore?
     @Environment(BlockStore.self) private var blockStore
     @State private var showReport = false
     @State private var reported = false
@@ -78,8 +77,8 @@ struct ReplyNode: View {
                             Text("#\(a.userNumber.formatted(.number))")
                                 .font(BTFont.mono(size: 11))
                                 .foregroundStyle(Color.btText3)
-                            if let slot = dayOne?.slot(for: reply.userId) {
-                                DayOneBadge(shortCode: slot.shortCode == a.homeShortCode ? nil : slot.shortCode)
+                            if a.earlyMember == true {
+                                DayOneBadge()
                             }
                             if let level = authorLevel {
                                 AuthorityBadge(level: level)

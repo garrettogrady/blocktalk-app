@@ -22,7 +22,8 @@ struct PinDetailView: View {
             // Identity badge = the neighborhood you're FROM (home), matching post badges.
             homeShortCode: appState.homeNeighborhood?.shortCode
                 ?? appState.physicalNeighborhood?.shortCode ?? "NYC",
-            aura: appState.currentUser?.aura
+            aura: appState.currentUser?.aura,
+            earlyMember: appState.currentUser?.earlyMember
         )
     }
     @State private var showPreFrame = false

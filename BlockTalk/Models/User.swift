@@ -12,11 +12,15 @@ struct BlockTalkUser: Codable, Identifiable, Sendable {
     /// Cached aura total (maintained server-side). Optional so inserts don't
     /// send it and older payloads still decode.
     var aura: Int?
+    /// Joined before launch (Supabase/00041). Set by the database only;
+    /// optional so inserts don't send it and older payloads still decode.
+    var earlyMember: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
         case username
         case aura
+        case earlyMember = "early_member"
         case userNumber = "user_number"
         case homeNeighborhoodId = "home_neighborhood_id"
         case homeChangedAt = "home_changed_at"
