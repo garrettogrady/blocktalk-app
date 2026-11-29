@@ -30,7 +30,8 @@ struct PostDetailView: View {
             // post author badges render — not where you happen to be standing right now.
             homeShortCode: appState.homeNeighborhood?.shortCode
                 ?? appState.physicalNeighborhood?.shortCode ?? "NYC",
-            aura: appState.currentUser?.aura
+            aura: appState.currentUser?.aura,
+            earlyMember: appState.currentUser?.earlyMember
         )
     }
     @FocusState private var replyFocused: Bool

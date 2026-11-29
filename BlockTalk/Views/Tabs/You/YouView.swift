@@ -4,8 +4,6 @@ struct YouView: View {
     @Environment(AppState.self) private var appState
     @Environment(OfflineStore.self) private var offline
     @Environment(NotificationStore.self) private var notifications
-    @Environment(DayOneStore.self) private var dayOne: DayOneStore?
-    @State private var showDayOne = false
     @State private var showNotifications = false
     @State private var showSettings = false
     @State private var showFeedback = false
@@ -16,23 +14,45 @@ struct YouView: View {
     @State private var downvoteCount = 0
     /// Level to celebrate with the one-time banner, if any.
     @State private var pendingLevelUp: AuthorityLevel?
+    /// Set when the Day One banner's X is tapped, so it leaves right away.
+    @State private var dayOneDismissed = false
+
+    private var showDayOneBanner: Bool {
+        guard !dayOneDismissed, let user = appState.currentUser else { return false }
+        return DayOneBannerTracker.shouldShow(userId: user.id, earlyMember: user.earlyMember)
+    }
 
     var body: some View {
         @Bindable var appState = appState
         NavigationStack {
             ScrollView {
                 VStack(spacing: BTSpacing.xxl) {
-                    // One-time level-up banner (shown once per level, above the identity card)
-                    if let level = pendingLevelUp {
-                        LevelUpBanner(level: level) {
-                            if let user = appState.currentUser, let aura = user.aura {
-                                LevelUpTracker.markSeen(userId: user.id, aura: aura)
+                    // One-time banners above the identity card: Day One (once
+                    // ever), then level-up (once per level). Each is dismissed
+                    // on its own.
+                    if showDayOneBanner || pendingLevelUp != nil {
+                        VStack(spacing: BTSpacing.md) {
+                            if showDayOneBanner {
+                                DayOneBanner {
+                                    if let user = appState.currentUser {
+                                        DayOneBannerTracker.markDismissed(userId: user.id)
+                                    }
+                                    withAnimation { dayOneDismissed = true }
+                                }
+                                .transition(.opacity)
                             }
-                            withAnimation { pendingLevelUp = nil }
+                            if let level = pendingLevelUp {
+                                LevelUpBanner(level: level) {
+                                    if let user = appState.currentUser, let aura = user.aura {
+                                        LevelUpTracker.markSeen(userId: user.id, aura: aura)
+                                    }
+                                    withAnimation { pendingLevelUp = nil }
+                                }
+                                .transition(.opacity)
+                            }
                         }
                         .padding(.horizontal, BTSpacing.lg)
                         .padding(.top, BTSpacing.md)
-                        .transition(.opacity)
                     }
 
                     // Identity strip
@@ -41,13 +61,7 @@ struct YouView: View {
                                       totalScore: totalScore, downvoteCount: downvoteCount,
                                       homeShortCode: appState.homeNeighborhood?.shortCode)
                             .padding(.horizontal, BTSpacing.lg)
-                            .padding(.top, pendingLevelUp == nil ? BTSpacing.md : 0)
-
-                        // Day One tile: only for one of the first 50 accounts to post
-                        if let slot = dayOne?.slot(for: user.id) {
-                            DayOneTile(slot: slot) { showDayOne = true }
-                                .padding(.horizontal, BTSpacing.lg)
-                        }
+                            .padding(.top, pendingLevelUp == nil && !showDayOneBanner ? BTSpacing.md : 0)
 
                         // Authority card (tier name in display type, progress, levels left)
                         if let aura = user.aura {
@@ -99,15 +113,6 @@ struct YouView: View {
             }
             .sheet(isPresented: $showNotifications) {
                 NotificationsView()
-            }
-            .sheet(isPresented: $showDayOne) {
-                Group {
-                    if let slot = appState.currentUser.flatMap({ dayOne?.slot(for: $0.id) }) {
-                        DayOneSheet(slot: slot)
-                    }
-                }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showSettings) {
                 NavigationStack {
