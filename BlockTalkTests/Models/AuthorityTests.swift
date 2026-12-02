@@ -263,3 +263,11 @@ final class BTIconTests: XCTestCase {
         }
     }
 }
+
+final class ShareHelperTests: XCTestCase {
+    func testPostLinkIsTheWebAddressTheSiteAndAppBothUnderstand() {
+        let id = UUID(uuidString: "3F2A9C1E-77B0-4D2A-9E11-5C0D2A6B8F41")!
+        XCTAssertEqual(ShareHelper.postURL(id: id).absoluteString,
+                       "https://blocktalk.nyc/p/3f2a9c1e-77b0-4d2a-9e11-5c0d2a6b8f41")
+    }
+}
