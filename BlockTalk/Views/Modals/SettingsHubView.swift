@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SettingsHubView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppState.self) private var appState
+    @State private var showSignOutConfirm = false
 
     var body: some View {
         List {
@@ -95,11 +97,38 @@ struct SettingsHubView: View {
             }
             .listRowBackground(Color.btSurface)
             .listRowSeparatorTint(Color.btLine)
+
+            // Sign out: on its own at the bottom, away from everything else.
+            Section {
+                Button {
+                    showSignOutConfirm = true
+                } label: {
+                    HStack(spacing: BTSpacing.md) {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color.btPink)
+                            .frame(width: 24)
+                        Text("Sign Out")
+                            .font(BTFont.bodyMedium(size: 15))
+                            .foregroundStyle(Color.btPink)
+                    }
+                }
+            }
+            .listRowBackground(Color.btSurface)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color.btBg)
         .navigationTitle("Settings")
+        .alert("Sign out of BlockTalk?", isPresented: $showSignOutConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign Out", role: .destructive) {
+                dismiss()
+                appState.signOut()
+            }
+        } message: {
+            Text("You'll need to sign back in with Apple to continue.")
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {

@@ -14,7 +14,7 @@ struct AuthorityCard: View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: BTSpacing.md) {
                 HStack(spacing: BTSpacing.sm) {
-                    Text("⚡ AUTHORITY")
+                    BTIconLabel(icon: .bolt, title: "AUTHORITY", iconSize: 11, spacing: 5)
                         .font(BTFont.monoBold(size: 10))
                         .tracking(1)
                         .foregroundStyle(Color.btText3)
