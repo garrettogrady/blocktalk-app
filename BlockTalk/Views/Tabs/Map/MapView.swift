@@ -852,7 +852,7 @@ struct MapTabView: View {
                     .foregroundStyle(inRange ? Color.btText2 : Color.btWarn.opacity(0.85))
                     .multilineTextAlignment(.center)
             } else {
-                Text(inRange ? "📍 SELECT A LOCATION" : "📍 OUT OF RANGE")
+                BTIconLabel(icon: .pin, title: inRange ? "SELECT A LOCATION" : "OUT OF RANGE", iconSize: 12, spacing: 5)
                     .font(BTFont.monoBold(size: 11.5))
                     .tracking(0.8)
                     .foregroundStyle(inRange ? Color.btText : Color.btWarn)

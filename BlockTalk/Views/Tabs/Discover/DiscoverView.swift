@@ -80,7 +80,7 @@ struct DiscoverView: View {
                     // (the paginated feed below grows downward and would otherwise
                     // bury these). [Reorder: git revert this commit for the old order.]
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
-                        Text("🗺 Top by Borough")
+                        BTIconLabel(icon: .map, title: "Top by Borough", iconSize: 17, spacing: 7)
                             .font(BTFont.bodyBold(size: 16))
                             .foregroundStyle(Color.btText)
                             .padding(.horizontal, BTSpacing.lg)
@@ -97,7 +97,7 @@ struct DiscoverView: View {
 
                     // Random neighborhoods list
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
-                        Text("🎲 Random Neighborhoods")
+                        BTIconLabel(icon: .dice, title: "Random Neighborhoods", iconSize: 17, spacing: 7)
                             .font(BTFont.bodyBold(size: 16))
                             .foregroundStyle(Color.btText)
                             .padding(.horizontal, BTSpacing.lg)
@@ -112,7 +112,7 @@ struct DiscoverView: View {
                     // bottom of the page instead of pushing the sections above away.
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
                         HStack {
-                            Text("🔥 All of NYC")
+                            BTIconLabel(icon: .flame, title: "All of NYC", iconSize: 17, spacing: 7)
                                 .font(BTFont.bodyBold(size: 16))
                                 .foregroundStyle(Color.btText)
                             Spacer()
