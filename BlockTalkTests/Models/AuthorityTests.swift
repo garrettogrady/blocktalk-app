@@ -203,3 +203,63 @@ final class EarlyMemberTests: XCTestCase {
         XCTAssertNil(sent?["early_member"], "the database decides this, the app must not send it")
     }
 }
+
+import CoreLocation
+
+final class HomeLocatorTests: XCTestCase {
+    /// Two squares side by side at NYC latitude, sharing the edge at -73.990.
+    private let polygons: [NeighborhoodPolygon] = {
+        func square(_ name: String, west: Double, east: Double) -> NeighborhoodPolygon {
+            NeighborhoodPolygon(name: name, rings: [[
+                CLLocationCoordinate2D(latitude: 40.700, longitude: west),
+                CLLocationCoordinate2D(latitude: 40.700, longitude: east),
+                CLLocationCoordinate2D(latitude: 40.710, longitude: east),
+                CLLocationCoordinate2D(latitude: 40.710, longitude: west),
+            ]])
+        }
+        return [square("West", west: -74.000, east: -73.990), square("East", west: -73.990, east: -73.980)]
+    }()
+
+    /// A point in "West", `meters` short of the shared edge.
+    private func westOfEdge(_ meters: Double) -> CLLocationCoordinate2D {
+        let metersPerDegree = 111_000 * cos(40.705 * .pi / 180)
+        return CLLocationCoordinate2D(latitude: 40.705, longitude: -73.990 - meters / metersPerDegree)
+    }
+
+    func testDeepInsideOffersOnlyThatNeighborhood() {
+        let found = HomeLocator.matches(at: westOfEdge(400), in: polygons)
+        XCTAssertEqual(found.map(\.name), ["West"])
+        XCTAssertEqual(found.first?.isHere, true)
+    }
+
+    func testNearTheBorderOffersTheNeighborToo() {
+        let found = HomeLocator.matches(at: westOfEdge(15), in: polygons)
+        XCTAssertEqual(found.map(\.name), ["West", "East"])
+        XCTAssertEqual(found.map(\.isHere), [true, false])
+    }
+
+    func testJustPastHalfABlockIsNotABorderCase() {
+        let found = HomeLocator.matches(at: westOfEdge(HomeLocator.borderMeters + 15), in: polygons)
+        XCTAssertEqual(found.map(\.name), ["West"])
+    }
+
+    func testOutsideEverythingFindsNothing() {
+        let far = CLLocationCoordinate2D(latitude: 41.5, longitude: -73.990)
+        XCTAssertTrue(HomeLocator.matches(at: far, in: polygons).isEmpty)
+    }
+
+    func testPolygonNamesMapToPickableNeighborhoods() {
+        XCTAssertEqual(HomeLocator.neighborhood(for: "lower east side")?.shortCode, "LES")
+        XCTAssertNil(HomeLocator.neighborhood(for: "Atlantis"))
+    }
+}
+
+final class BTIconTests: XCTestCase {
+    func testEveryIconDrawsSomethingInsideItsGrid() {
+        for icon in BTIcon.allCases {
+            let box = icon.strokePath.boundingRect
+            XCTAssertFalse(icon.strokePath.isEmpty, "\(icon) has no outline")
+            XCTAssertTrue(CGRect(x: 0, y: 0, width: 24, height: 24).contains(box), "\(icon) draws outside 24x24: \(box)")
+        }
+    }
+}

@@ -116,6 +116,22 @@ struct ProfileCreationView: View {
     @Environment(AppState.self) private var appState
     @State private var viewModel = ProfileViewModel()
     @State private var showNeighborhoodPicker = false
+    @Environment(LocationService.self) private var locationService
+    @State private var locate: LocateState = .idle
+
+    /// "Not sure? Locate me": where the one-off location lookup stands.
+    private enum LocateState: Equatable {
+        case idle
+        case locating
+        /// What was found, each paired with its pickable neighborhood.
+        case found([LocateOption])
+        case failed(String)
+    }
+
+    private struct LocateOption: Equatable {
+        let neighborhood: Neighborhood
+        let isHere: Bool
+    }
 
     private var hasNeighborhood: Bool { viewModel.selectedNeighborhood != nil }
 
@@ -126,6 +142,7 @@ struct ProfileCreationView: View {
             VStack(alignment: .leading, spacing: BTSpacing.xl) {
                 heading
                 neighborhoodSection
+                locateSection
             }
             .padding(.horizontal, BTSpacing.xxl)
             .padding(.top, BTSpacing.lg)
@@ -202,6 +219,145 @@ struct ProfileCreationView: View {
 
             Text("You still post wherever you're physically located.")
                 .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
+        }
+    }
+
+    // MARK: Locate me
+
+    @ViewBuilder
+    private var locateSection: some View {
+        VStack(alignment: .leading, spacing: BTSpacing.sm) {
+            switch locate {
+            case .idle, .locating:
+                Button { startLocate() } label: {
+                    HStack(spacing: BTSpacing.sm) {
+                        if locate == .locating {
+                            ProgressView().tint(Color.btLime)
+                        } else {
+                            BTIconView(icon: .locate, size: 16).foregroundStyle(Color.btLime)
+                        }
+                        Text(locate == .locating ? "Finding you…" : "Not sure? Locate me")
+                            .font(BTFont.bodySemibold(size: 14))
+                            .foregroundStyle(Color.btText)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .overlay(RoundedRectangle(cornerRadius: BTRadius.lg).stroke(Color.btLine2, lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: BTRadius.lg))
+                }
+                .buttonStyle(.plain)
+                .disabled(locate == .locating)
+
+                Text("Works if you're home right now. Your location isn't saved.")
+                    .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
+
+            case .found(let options):
+                locateResult(options)
+                Text("Not home right now? Tap the field above to pick from the list.")
+                    .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
+
+            case .failed(let message):
+                VStack(alignment: .leading, spacing: BTSpacing.xs) {
+                    Text("Couldn't place you")
+                        .font(BTFont.bodySemibold(size: 14)).foregroundStyle(Color.btText)
+                    Text(message)
+                        .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.btSurface)
+                .overlay(RoundedRectangle(cornerRadius: BTRadius.lg).stroke(Color.btLine2, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BTRadius.lg))
+
+                Button("Try again") { startLocate() }
+                    .font(BTFont.bodySemibold(size: 12))
+                    .foregroundStyle(Color.btLime)
+            }
+        }
+    }
+
+    private func locateResult(_ options: [LocateOption]) -> some View {
+        VStack(alignment: .leading, spacing: BTSpacing.sm) {
+            if options.count == 1, let only = options.first {
+                Text(only.isHere ? "YOU'RE IN" : "CLOSEST TO YOU")
+                    .font(BTFont.monoBold(size: 9.5)).tracking(1).foregroundStyle(Color.btLime)
+                Text(only.neighborhood.name)
+                    .font(BTFont.display(size: 20)).tracking(-0.2).foregroundStyle(Color.btText)
+                Text(only.neighborhood.borough)
+                    .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
+            } else {
+                Text("YOU'RE ON THE EDGE OF A FEW")
+                    .font(BTFont.monoBold(size: 9.5)).tracking(1).foregroundStyle(Color.btLime)
+                ForEach(options, id: \.neighborhood.name) { option in
+                    let selected = viewModel.selectedNeighborhood?.name == option.neighborhood.name
+                    Button {
+                        viewModel.selectedNeighborhood = option.neighborhood
+                    } label: {
+                        HStack {
+                            Text(option.neighborhood.name)
+                                .font(BTFont.bodyMedium(size: 14))
+                                .foregroundStyle(selected ? Color.btLime : Color.btText)
+                            Spacer()
+                            Text(option.isHere ? "YOU'RE HERE" : "NEXT DOOR")
+                                .font(BTFont.mono(size: 10)).foregroundStyle(Color.btText3)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 11)
+                        .background(Color.btSurface2)
+                        .overlay(RoundedRectangle(cornerRadius: BTRadius.md)
+                            .stroke(selected ? Color.btLime : Color.clear, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.btSurface)
+        .overlay(RoundedRectangle(cornerRadius: BTRadius.lg).stroke(Color.btLime.opacity(0.45), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BTRadius.lg))
+    }
+
+    /// Asks for location if needed, waits for one fix, then offers the
+    /// neighborhood it lands in (and any within half a block). Nothing is
+    /// stored: the person still confirms with Continue.
+    private func startLocate() {
+        locate = .locating
+        Task { @MainActor in
+            locationService.checkPermission()
+            if locationService.permissionState == .undetermined {
+                locationService.requestPermission()
+            }
+            // Wait while the iOS permission prompt is up.
+            var waited = 0.0
+            while locationService.permissionState == .undetermined, waited < 60 {
+                try? await Task.sleep(for: .milliseconds(300)); waited += 0.3
+            }
+            guard locationService.permissionState == .granted else {
+                locate = .failed("Location is off for BlockTalk. Turn it on in Settings, or pick from the list.")
+                return
+            }
+            locationService.startUpdating()
+            waited = 0
+            while locationService.currentLocation == nil, waited < 10 {
+                try? await Task.sleep(for: .milliseconds(300)); waited += 0.3
+            }
+            guard let coordinate = locationService.currentLocation else {
+                locate = .failed("We couldn't get your location. Pick from the list.")
+                return
+            }
+            let options = HomeLocator.matches(at: coordinate, in: NeighborhoodPolygonLoader.load())
+                .compactMap { match in
+                    HomeLocator.neighborhood(for: match.name).map { LocateOption(neighborhood: $0, isHere: match.isHere) }
+                }
+            guard let first = options.first else {
+                locate = .failed("You look to be outside the five boroughs right now. Pick from the list.")
+                return
+            }
+            viewModel.selectedNeighborhood = first.neighborhood
+            locate = .found(options)
         }
     }
 

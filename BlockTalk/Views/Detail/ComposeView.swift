@@ -297,7 +297,10 @@ struct ComposeView: View {
             scopeLabel
             Spacer(minLength: BTSpacing.sm)
             if let status = statusText {
-                Text(status)
+                HStack(spacing: 4) {
+                    if offline.isOffline { BTIconView(icon: .queued, size: 11) }
+                    Text(status)
+                }
                     .font(BTFont.monoBold(size: 9.5))
                     .tracking(0.6)
                     .foregroundStyle(offline.isOffline ? Color.btWarn : Color.btLime)
@@ -318,7 +321,8 @@ struct ComposeView: View {
         if effectivePin != nil {
             let place = pinCornerName ?? resolvedStreet ?? "locating…"
             return base
-                + Text("📍 DROPPED PIN").font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btText)
+                + Text(BTIcon.pin.inlineImage(size: 11)).foregroundColor(.btText).baselineOffset(-1.5)
+                + Text(" DROPPED PIN").font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btText)
                 + Text(" · ").font(BTFont.body(size: 10.5)).foregroundColor(.btText2)
                 + Text(place).font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btLime)
         } else if nycWide {
@@ -333,7 +337,7 @@ struct ComposeView: View {
 
     private var statusText: String? {
         if effectivePin != nil { return nil }
-        if offline.isOffline { return "📡 QUEUED LOCALLY" }
+        if offline.isOffline { return "QUEUED LOCALLY" }
         return nycWide ? "▲ IN NYC" : "▲ IN-RANGE"
     }
 
