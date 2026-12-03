@@ -492,6 +492,8 @@ final class ContentEditStore {
 
     private(set) var postPatches: [UUID: Patch] = [:]
     private(set) var replyPatches: [UUID: Patch] = [:]
+    /// Photos added to your own posts this session (post id to photo URL).
+    private(set) var photoPatches: [UUID: String] = [:]
     private(set) var tombstonedPosts: Set<UUID> = []
     private(set) var tombstonedReplies: Set<UUID> = []
     private(set) var hardDeletedPosts: Set<UUID> = []
@@ -503,6 +505,7 @@ final class ContentEditStore {
 
     func recordEdit(postId: UUID, _ patch: Patch) { postPatches[postId] = patch }
     func recordEdit(replyId: UUID, _ patch: Patch) { replyPatches[replyId] = patch }
+    func recordPhoto(postId: UUID, url: String) { photoPatches[postId] = url }
 
     func recordTombstone(postId: UUID) { tombstonedPosts.insert(postId) }
     func recordTombstone(replyId: UUID) { tombstonedReplies.insert(replyId) }
@@ -525,6 +528,9 @@ final class ContentEditStore {
             post.originalText = p.originalText
             post.editedAt = p.editedAt
             post.editCount = p.editCount
+        }
+        if post.imageUrl == nil, let url = photoPatches[post.id] {
+            post.imageUrl = url
         }
         if tombstonedPosts.contains(post.id) {
             post.status = .deleted
@@ -554,7 +560,7 @@ final class ContentEditStore {
     }
 
     func reset() {
-        postPatches = [:]; replyPatches = [:]
+        postPatches = [:]; replyPatches = [:]; photoPatches = [:]
         tombstonedPosts = []; tombstonedReplies = []
         hardDeletedPosts = []; hardDeletedReplies = []
         deletedPinIds = []

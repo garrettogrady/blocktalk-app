@@ -1,14 +1,25 @@
 import SwiftUI
+import PhotosUI
 
 /// Edit the body text of your own post or reply. Same character limit and the
-/// same language gate as composing it in the first place; only the text changes
-/// (never the photo, never the pin).
+/// same language gate as composing it in the first place. The pin never
+/// changes. A photo can be added to a post that has none (when `onAddPhoto`
+/// is given), but an existing photo is never swapped or removed here.
 struct EditTextSheet: View {
     let title: String
     let limit: Int
     let original: String
     /// Returns an error message to show, or nil on success.
     let onSave: (String) async -> String?
+    /// Set only when this post may still gain a photo. Uploads and attaches
+    /// the image; returns an error message to show, or nil on success.
+    var onAddPhoto: ((UIImage) async -> String?)? = nil
+
+    @State private var pickedImage: UIImage?
+    @State private var showAttachDialog = false
+    @State private var showCamera = false
+    @State private var showLibrary = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
 
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
@@ -16,10 +27,13 @@ struct EditTextSheet: View {
     @State private var error: String?
     @FocusState private var focused: Bool
 
-    init(title: String, limit: Int, original: String, onSave: @escaping (String) async -> String?) {
+    init(title: String, limit: Int, original: String,
+         onAddPhoto: ((UIImage) async -> String?)? = nil,
+         onSave: @escaping (String) async -> String?) {
         self.title = title
         self.limit = limit
         self.original = original
+        self.onAddPhoto = onAddPhoto
         self.onSave = onSave
         _text = State(initialValue: original)
     }
@@ -28,7 +42,8 @@ struct EditTextSheet: View {
     private var hateSpeech: Bool { LanguageCheck.containsHateSpeech(text) }
     private var overLimit: Bool { text.count > limit }
     private var canSave: Bool {
-        !trimmed.isEmpty && trimmed != original && !overLimit && !hateSpeech && !isSaving
+        !trimmed.isEmpty && !overLimit && !hateSpeech && !isSaving
+            && (trimmed != original || pickedImage != nil)
     }
 
     var body: some View {
@@ -65,6 +80,8 @@ struct EditTextSheet: View {
                             .foregroundStyle(overLimit ? Color.btPink : Color.btText3)
                     }
 
+                    if onAddPhoto != nil { photoSection }
+
                     if let error {
                         Text(error)
                             .font(BTFont.body(size: 13))
@@ -98,18 +115,92 @@ struct EditTextSheet: View {
                 }
             }
             .onAppear { focused = true }
+            .confirmationDialog("Add a photo", isPresented: $showAttachDialog, titleVisibility: .hidden) {
+                Button("Take Photo") {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true }
+                }
+                Button("Choose from Library") { showLibrary = true }
+                Button("Cancel", role: .cancel) {}
+            }
+            .photosPicker(isPresented: $showLibrary, selection: $selectedPhotoItem, matching: .images)
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                Task {
+                    if let data = try? await newItem?.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        pickedImage = image
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPicker { image in pickedImage = image }
+                    .ignoresSafeArea()
+            }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// "Add a photo", or the chosen photo with a way to take it back.
+    @ViewBuilder
+    private var photoSection: some View {
+        if let pickedImage {
+            HStack(alignment: .top, spacing: BTSpacing.md) {
+                Image(uiImage: pickedImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 72, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Photo ready to add")
+                        .font(BTFont.bodySemibold(size: 13)).foregroundStyle(Color.btText)
+                    Text("It's added when you tap Save, and can't be swapped afterwards.")
+                        .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    self.pickedImage = nil
+                    selectedPhotoItem = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.btText3)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove photo")
+            }
+        } else {
+            Button { showAttachDialog = true } label: {
+                HStack(spacing: BTSpacing.sm) {
+                    Image(systemName: "camera")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.btLime)
+                    Text("Add a photo")
+                        .font(BTFont.bodySemibold(size: 14))
+                        .foregroundStyle(Color.btText)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine2, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: BTRadius.md))
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func save() async {
         isSaving = true
         defer { isSaving = false }
-        if let message = await onSave(trimmed) {
+        error = nil
+        if trimmed != original, let message = await onSave(trimmed) {
             error = message
-        } else {
-            dismiss()
+            return
         }
+        if let image = pickedImage, let onAddPhoto, let message = await onAddPhoto(image) {
+            error = message
+            return
+        }
+        dismiss()
     }
 }
 

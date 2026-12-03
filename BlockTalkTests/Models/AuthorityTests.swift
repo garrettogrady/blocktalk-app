@@ -271,3 +271,36 @@ final class ShareHelperTests: XCTestCase {
                        "https://blocktalk.nyc/p/3f2a9c1e-77b0-4d2a-9e11-5c0d2a6b8f41")
     }
 }
+
+final class PushAskThrottleTests: XCTestCase {
+    func testAsksAfterAReplyAtMostOnceADayAndOnlyWhileUndetermined() {
+        let suite = "PushAskThrottleTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+        XCTAssertTrue(PushAskThrottle.shouldAskAfterReply(state: .undetermined, now: start, defaults: defaults))
+        XCTAssertFalse(PushAskThrottle.shouldAskAfterReply(state: .granted, now: start, defaults: defaults))
+        XCTAssertFalse(PushAskThrottle.shouldAskAfterReply(state: .denied, now: start, defaults: defaults))
+
+        PushAskThrottle.markAsked(now: start, defaults: defaults)
+        XCTAssertFalse(PushAskThrottle.shouldAskAfterReply(state: .undetermined,
+                                                           now: start.addingTimeInterval(3600), defaults: defaults))
+        XCTAssertTrue(PushAskThrottle.shouldAskAfterReply(state: .undetermined,
+                                                          now: start.addingTimeInterval(25 * 3600), defaults: defaults))
+    }
+}
+
+final class AddedPhotoTests: XCTestCase {
+    func testAPhotoAddedThisSessionShowsOnThePostButNeverReplacesOne() {
+        let store = ContentEditStore()
+        var bare = TestFixtures.makePost()
+        bare.imageUrl = nil
+        store.recordPhoto(postId: bare.id, url: "https://example.com/new.jpg")
+        XCTAssertEqual(store.apply(bare).imageUrl, "https://example.com/new.jpg")
+
+        var withPhoto = bare
+        withPhoto.imageUrl = "https://example.com/original.jpg"
+        XCTAssertEqual(store.apply(withPhoto).imageUrl, "https://example.com/original.jpg")
+    }
+}

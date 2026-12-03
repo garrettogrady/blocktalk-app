@@ -63,6 +63,73 @@ struct PushPermissionSheet: View {
     }
 }
 
+/// A standing reminder on the You tab while push is off, so the one-time
+/// prompt after a first post isn't the only chance to turn it on. Shows
+/// nothing once notifications are allowed.
+struct PushNudgeRow: View {
+    @Environment(\.openURL) private var openURL
+    @State private var showAsk = false
+
+    var body: some View {
+        if pushManager.permissionState != .granted {
+            let denied = pushManager.permissionState == .denied
+            HStack(spacing: BTSpacing.md) {
+                Image(systemName: "bell.slash")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.btWarn)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Push is off")
+                        .font(BTFont.bodySemibold(size: 13)).foregroundStyle(Color.btText)
+                    Text(denied
+                         ? "Turn it on in Settings to hear about replies when the app is closed."
+                         : "You'll only see replies when you open the app.")
+                        .font(BTFont.body(size: 12)).foregroundStyle(Color.btText2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button(denied ? "Settings" : "Turn on") {
+                    if denied {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    } else {
+                        showAsk = true
+                    }
+                }
+                .font(BTFont.bodyBold(size: 12))
+                .foregroundStyle(Color.btOnAccent)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(Color.btLime)
+                .clipShape(Capsule())
+                .buttonStyle(.plain)
+            }
+            .padding(BTSpacing.lg)
+            .background(Color.btSurface)
+            .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btWarn.opacity(0.35), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
+            .sheet(isPresented: $showAsk) { PushPermissionSheet() }
+        }
+    }
+}
+
+/// Limits the "Want to know when people reply?" prompt after sending a reply
+/// to once a day, and only while iOS has never been asked.
+enum PushAskThrottle {
+    private static let key = "push.lastReplyAsk"
+    static let interval: TimeInterval = 24 * 60 * 60
+
+    static func shouldAskAfterReply(state: PushPermissionState, now: Date = Date(),
+                                    defaults: UserDefaults = .standard) -> Bool {
+        guard state == .undetermined else { return false }
+        guard let last = defaults.object(forKey: key) as? Date else { return true }
+        return now.timeIntervalSince(last) >= interval
+    }
+
+    static func markAsked(now: Date = Date(), defaults: UserDefaults = .standard) {
+        defaults.set(now, forKey: key)
+    }
+}
+
 #Preview {
     PushPermissionSheet()
         .preferredColorScheme(.dark)

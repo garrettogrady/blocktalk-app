@@ -10,6 +10,7 @@ struct PostDetailView: View {
     @Environment(BlockStore.self) private var blockStore
     @Environment(\.dismiss) private var dismiss
     @State private var viewModel = PostDetailViewModel()
+    @State private var showPushAsk = false
     /// The post refetched on open, so its author badge is from the same moment as
     /// the replies below it. The list's copy can carry a stale aura for the author.
     @State private var freshPost: Post?
@@ -178,6 +179,7 @@ struct PostDetailView: View {
         .onChange(of: edits.isHardDeleted(postId: post.id)) { _, gone in
             if gone { dismiss() }
         }
+        .sheet(isPresented: $showPushAsk) { PushPermissionSheet() }
         .alert("Couldn't post reply", isPresented: Binding(
             get: { viewModel.replyError != nil },
             set: { if !$0 { viewModel.replyError = nil } }
@@ -259,6 +261,14 @@ struct PostDetailView: View {
                     guard let userId = appState.currentUser?.id else { return }
                     replyFocused = false
                     viewModel.sendReply(post: post, userId: userId, author: replyAuthor)
+                    // Replying is the other moment people want to hear back.
+                    if PushAskThrottle.shouldAskAfterReply(state: pushManager.permissionState) {
+                        PushAskThrottle.markAsked()
+                        Task {
+                            try? await Task.sleep(for: .seconds(1))
+                            showPushAsk = true
+                        }
+                    }
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .accessibilityLabel("Send reply")

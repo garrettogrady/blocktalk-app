@@ -499,22 +499,6 @@ struct UsernameCreationView: View {
                 } else if isErrorState {
                     Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.btPink)
                 }
-                // Shuffle a fresh NYC alias
-                Button { shuffle() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "shuffle")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Shuffle")
-                            .font(BTFont.bodyBold(size: 11))
-                    }
-                    .foregroundStyle(Color.btLime)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Color.btLime.opacity(0.10))
-                    .overlay(Capsule().stroke(Color.btLime.opacity(0.28), lineWidth: 1))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 14).padding(.vertical, 14)
             .background(isErrorState ? Color.btPink.opacity(0.05) : Color.btSurface)
@@ -524,7 +508,41 @@ struct UsernameCreationView: View {
             if let msg = usernameError {
                 Text(msg).font(BTFont.body(size: 12)).foregroundStyle(Color.btPink)
             }
+
+            // Says outright that the suggested alias is only a starting point.
+            Text("We picked this one to get you started. Keep it, shuffle for another, or write your own.")
+                .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: BTSpacing.sm) {
+                aliasAction("Write my own", icon: "pencil", accent: false) {
+                    viewModel.username = ""
+                    fieldFocused = true
+                }
+                aliasAction("Shuffle", icon: "shuffle", accent: true) { shuffle() }
+            }
+
+            Text("You can change it later in Settings, once every 30 days.")
+                .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
         }
+    }
+
+    private func aliasAction(_ title: String, icon: String, accent: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                Text(title).font(BTFont.bodySemibold(size: 13))
+            }
+            .foregroundStyle(accent ? Color.btLime : Color.btText)
+            .frame(maxWidth: .infinity)
+            .frame(height: 42)
+            .background(accent ? Color.btLime.opacity(0.10) : Color.clear)
+            .overlay(RoundedRectangle(cornerRadius: BTRadius.md)
+                .stroke(accent ? Color.btLime.opacity(0.35) : Color.btLine2, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
+            .contentShape(RoundedRectangle(cornerRadius: BTRadius.md))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: Preview

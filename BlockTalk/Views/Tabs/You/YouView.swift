@@ -74,6 +74,10 @@ struct YouView: View {
                     quickActionsRow
                         .padding(.horizontal, BTSpacing.lg)
 
+                    // Reminder while push is off (hidden once it's on)
+                    PushNudgeRow()
+                        .padding(.horizontal, BTSpacing.lg)
+
                     // Notifications card
                     notificationsCard
                         .padding(.horizontal, BTSpacing.lg)

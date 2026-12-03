@@ -55,6 +55,35 @@ struct ContentEditingService {
         return result
     }
 
+    struct PhotoResult: Decodable {
+        let success: Bool
+        var error: String?
+        var message: String?
+        var imageUrl: String?
+
+        enum CodingKeys: String, CodingKey {
+            case success, error, message
+            case imageUrl = "image_url"
+        }
+    }
+
+    /// Attach an already-uploaded photo to your own post (Supabase/00043).
+    /// The server allows it only while the post has no photo, no replies and
+    /// no votes from other people. Returns the stored photo URL.
+    func addPostPhoto(id: UUID, imageUrl: String) async throws -> String {
+        let result: PhotoResult
+        do {
+            result = try await supabase.rpc(
+                "add_post_photo",
+                params: ["p_post_id": id.uuidString, "p_image_url": imageUrl]
+            ).execute().value
+        } catch {
+            throw Failure(message: "Couldn't add the photo. Check your connection and try again.")
+        }
+        guard result.success else { throw Failure(message: result.message ?? "Couldn't add the photo.") }
+        return result.imageUrl ?? imageUrl
+    }
+
     func deletePost(id: UUID) async throws -> DeleteResult {
         let result: DeleteResult = try await supabase.rpc(
             "delete_post",

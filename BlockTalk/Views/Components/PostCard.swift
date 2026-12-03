@@ -330,7 +330,8 @@ struct PostCard: View {
             Text("Turn on notifications in Settings to get replies on this post.")
         }
         .sheet(isPresented: $showEdit) {
-            EditTextSheet(title: "Edit post", limit: ComposeViewModel.postLimit, original: shown.text) { newText in
+            EditTextSheet(title: "Edit post", limit: ComposeViewModel.postLimit, original: shown.text,
+                          onAddPhoto: canAddPhoto ? { image in await addPhoto(image) } : nil) { newText in
                 await saveEdit(newText)
             }
         }
@@ -565,6 +566,24 @@ struct PostCard: View {
                 editedAt: (result.marked ?? false) ? Date() : shown.editedAt,
                 editCount: result.editCount
             ))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// A photo can still be added while the post has none and nobody has
+    /// reacted to it. The server (add_post_photo, 00043) has the final say.
+    private var canAddPhoto: Bool {
+        shown.imageUrl == nil && post.replyCount == 0 && post.upvoteCount + post.downvoteCount == 0
+    }
+
+    private func addPhoto(_ image: UIImage) async -> String? {
+        guard let userId = appState.currentUser?.id else { return "Sign in again to add a photo." }
+        do {
+            let uploaded = try await ImageService().upload(image: image, userId: userId)
+            let stored = try await ContentEditingService().addPostPhoto(id: post.id, imageUrl: uploaded)
+            edits.recordPhoto(postId: post.id, url: stored)
             return nil
         } catch {
             return error.localizedDescription
