@@ -9,7 +9,6 @@ struct ComposeView: View {
     @Environment(LocationService.self) private var locationService
     @Environment(OfflineStore.self) private var offline
     @Environment(NeighborhoodCache.self) private var neighborhoodCache
-    @Environment(DayOneStore.self) private var dayOne: DayOneStore?
     @Environment(LocalContentStore.self) private var localContent
     @Environment(EnrollmentStore.self) private var enrollments
     @Environment(\.dismiss) private var dismiss
@@ -298,7 +297,10 @@ struct ComposeView: View {
             scopeLabel
             Spacer(minLength: BTSpacing.sm)
             if let status = statusText {
-                Text(status)
+                HStack(spacing: 4) {
+                    if offline.isOffline { BTIconView(icon: .queued, size: 11) }
+                    Text(status)
+                }
                     .font(BTFont.monoBold(size: 9.5))
                     .tracking(0.6)
                     .foregroundStyle(offline.isOffline ? Color.btWarn : Color.btLime)
@@ -319,7 +321,8 @@ struct ComposeView: View {
         if effectivePin != nil {
             let place = pinCornerName ?? resolvedStreet ?? "locating…"
             return base
-                + Text("📍 DROPPED PIN").font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btText)
+                + Text(BTIcon.pin.inlineImage(size: 11)).foregroundColor(.btText).baselineOffset(-1.5)
+                + Text(" DROPPED PIN").font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btText)
                 + Text(" · ").font(BTFont.body(size: 10.5)).foregroundColor(.btText2)
                 + Text(place).font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btLime)
         } else if nycWide {
@@ -334,7 +337,7 @@ struct ComposeView: View {
 
     private var statusText: String? {
         if effectivePin != nil { return nil }
-        if offline.isOffline { return "📡 QUEUED LOCALLY" }
+        if offline.isOffline { return "QUEUED LOCALLY" }
         return nycWide ? "▲ IN NYC" : "▲ IN-RANGE"
     }
 
@@ -522,7 +525,8 @@ struct ComposeView: View {
             userNumber: appState.currentUser?.userNumber,
             home: .init(shortCode: appState.physicalNeighborhood?.shortCode
                         ?? appState.viewingNeighborhood?.shortCode ?? "LES"),
-            aura: appState.currentUser?.aura
+            aura: appState.currentUser?.aura,
+            earlyMember: appState.currentUser?.earlyMember
         )
 
         // Lock for the whole pin-then-post sequence; the view model's own flag only
@@ -589,11 +593,6 @@ struct ComposeView: View {
     /// Post-submit routing follows the post type: pin → Map, feed → Feed,
     /// NYC-wide prompt answers skip routing.
     private func routeAfterPost() {
-        // A first post may have just claimed a Day One slot; refresh so the
-        // badge is on the new post immediately rather than after a relaunch.
-        if let dayOne, let me = appState.currentUser?.id ?? appState.session?.user.id, dayOne.slot(for: me) == nil {
-            Task { await dayOne.loadAll() }
-        }
         appState.composeDraft = ""
         appState.composeDraftImage = nil
         if pushManager.permissionState == .undetermined {

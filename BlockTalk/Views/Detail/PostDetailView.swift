@@ -7,6 +7,7 @@ struct PostDetailView: View {
     @Environment(PinStore.self) private var pinStore
     @Environment(EnrollmentStore.self) private var enrollments
     @Environment(ContentEditStore.self) private var edits
+    @Environment(BlockStore.self) private var blockStore
     @Environment(\.dismiss) private var dismiss
     @State private var viewModel = PostDetailViewModel()
     /// The post refetched on open, so its author badge is from the same moment as
@@ -29,7 +30,8 @@ struct PostDetailView: View {
             // post author badges render — not where you happen to be standing right now.
             homeShortCode: appState.homeNeighborhood?.shortCode
                 ?? appState.physicalNeighborhood?.shortCode ?? "NYC",
-            aura: appState.currentUser?.aura
+            aura: appState.currentUser?.aura,
+            earlyMember: appState.currentUser?.earlyMember
         )
     }
     @FocusState private var replyFocused: Bool
@@ -96,7 +98,7 @@ struct PostDetailView: View {
 
                         // Threaded replies
                         LazyVStack(spacing: 0) {
-                            ForEach(viewModel.replies) { reply in
+                            ForEach(viewModel.replies.filter { !blockStore.isBlocked($0.userId) }) { reply in
                                 ReplyNode(
                                     reply: reply,
                                     onReplyTap: { replyId, username in
@@ -150,6 +152,14 @@ struct PostDetailView: View {
             viewModel.post = post
             viewModel.onReplyCreated = { userId, postId in
                 enrollments.enroll(userId: userId, postId: postId)
+                // The reply is saved: re-read the post so the count on this
+                // screen (and on your own post in the feed) moves right away.
+                Task {
+                    if let latest = try? await PostService().fetchPost(id: postId) {
+                        freshPost = latest
+                        localContent.sync(with: [latest])
+                    }
+                }
             }
             // Resolve this post's pin (corner + map) in case we arrived here
             // directly (deep link / share) without a list preloading it.

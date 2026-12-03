@@ -159,3 +159,54 @@ enum NeighborhoodPolygonLoader {
         }
     }
 }
+
+/// "Not sure? Locate me" in onboarding: which neighborhood a coordinate is in,
+/// plus any others close enough that the person might count themselves there.
+enum HomeLocator {
+    /// How close to another neighborhood's edge counts as "on the border".
+    /// About half a short block. Covers indoor GPS error and people who live
+    /// on a boundary street, without asking everyone to choose.
+    static let borderMeters: CLLocationDistance = 40
+    /// At most this many next-door neighborhoods are offered.
+    static let maxNeighbors = 3
+
+    struct Match: Equatable {
+        let name: String
+        /// True for the neighborhood the coordinate is actually inside.
+        let isHere: Bool
+        let meters: CLLocationDistance
+    }
+
+    /// The neighborhood containing `coord` first (if any), then others within
+    /// `borderMeters` of it, nearest first. Empty means it could not be placed:
+    /// outside the five boroughs, or over water and not near any edge.
+    static func matches(at coord: CLLocationCoordinate2D,
+                        in polygons: [NeighborhoodPolygon],
+                        borderMeters: CLLocationDistance = borderMeters) -> [Match] {
+        var here: Match?
+        var near: [Match] = []
+        for polygon in polygons {
+            if here == nil, polygon.contains(coord) {
+                here = Match(name: polygon.name, isHere: true, meters: 0)
+                continue
+            }
+            // Cheap reject before the exact edge distance.
+            let box = polygon.boundingRegion(paddingMeters: borderMeters)
+            guard abs(coord.latitude - box.center.latitude) <= box.span.latitudeDelta / 2,
+                  abs(coord.longitude - box.center.longitude) <= box.span.longitudeDelta / 2 else { continue }
+            let d = polygon.distanceToEdge(coord)
+            if d <= borderMeters { near.append(Match(name: polygon.name, isHere: false, meters: d)) }
+        }
+        near.sort { $0.meters < $1.meters }
+        return (here.map { [$0] } ?? []) + Array(near.prefix(maxNeighbors))
+    }
+
+    /// The pickable neighborhood for a polygon name, from the same local
+    /// directory the neighborhood list uses. Its real database ID is resolved
+    /// by name when the profile is created, exactly as for a pick from the list.
+    static func neighborhood(for polygonName: String) -> Neighborhood? {
+        NeighborhoodDirectory.all
+            .first { $0.name.caseInsensitiveCompare(polygonName) == .orderedSame }
+            .map { Neighborhood(id: UUID(), name: $0.name, shortCode: $0.shortCode, borough: $0.borough) }
+    }
+}

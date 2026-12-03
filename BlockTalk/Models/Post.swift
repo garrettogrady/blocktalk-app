@@ -60,6 +60,8 @@ struct PostAuthor: Codable, Hashable, Sendable {
     let home: HomeRef?
     /// Author's live aura; nil when the fetch didn't include it.
     var aura: Int?
+    /// Joined before launch (Supabase/00041); nil when the fetch didn't include it.
+    var earlyMember: Bool?
 
     struct HomeRef: Codable, Hashable, Sendable {
         let shortCode: String?
@@ -71,13 +73,15 @@ struct PostAuthor: Codable, Hashable, Sendable {
         case userNumber = "user_number"
         case home
         case aura
+        case earlyMember = "early_member"
     }
 
-    init(username: String?, userNumber: Int?, home: HomeRef?, aura: Int? = nil) {
+    init(username: String?, userNumber: Int?, home: HomeRef?, aura: Int? = nil, earlyMember: Bool? = nil) {
         self.username = username
         self.userNumber = userNumber
         self.home = home
         self.aura = aura
+        self.earlyMember = earlyMember
     }
 }
 

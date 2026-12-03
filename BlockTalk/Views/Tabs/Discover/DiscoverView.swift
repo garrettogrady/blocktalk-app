@@ -4,10 +4,15 @@ struct DiscoverView: View {
     @Environment(AppState.self) private var appState
     @Environment(NeighborhoodCache.self) private var neighborhoodCache
     @Environment(PinStore.self) private var pinStore
+    @Environment(BlockStore.self) private var blockStore
     @State private var viewModel = DiscoverViewModel()
     @State private var showSearch = false
 
     private let boroughs = ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"]
+
+    private var filteredTrending: [Post] {
+        viewModel.trendingPosts.filter { !blockStore.isBlocked($0.userId) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -75,7 +80,7 @@ struct DiscoverView: View {
                     // (the paginated feed below grows downward and would otherwise
                     // bury these). [Reorder: git revert this commit for the old order.]
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
-                        Text("🗺 Top by Borough")
+                        BTIconLabel(icon: .map, title: "Top by Borough", iconSize: 17, spacing: 7)
                             .font(BTFont.bodyBold(size: 16))
                             .foregroundStyle(Color.btText)
                             .padding(.horizontal, BTSpacing.lg)
@@ -92,7 +97,7 @@ struct DiscoverView: View {
 
                     // Random neighborhoods list
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
-                        Text("🎲 Random Neighborhoods")
+                        BTIconLabel(icon: .dice, title: "Random Neighborhoods", iconSize: 17, spacing: 7)
                             .font(BTFont.bodyBold(size: 16))
                             .foregroundStyle(Color.btText)
                             .padding(.horizontal, BTSpacing.lg)
@@ -107,7 +112,7 @@ struct DiscoverView: View {
                     // bottom of the page instead of pushing the sections above away.
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
                         HStack {
-                            Text("🔥 All of NYC")
+                            BTIconLabel(icon: .flame, title: "All of NYC", iconSize: 17, spacing: 7)
                                 .font(BTFont.bodyBold(size: 16))
                                 .foregroundStyle(Color.btText)
                             Spacer()
@@ -120,7 +125,7 @@ struct DiscoverView: View {
 
                         // The top post gets the featured treatment only when sorted
                         // by "top" (Most Liked); other sorts read as a flat list.
-                        if viewModel.sort == .mostLiked, let topPost = viewModel.trendingPosts.first {
+                        if viewModel.sort == .mostLiked, let topPost = filteredTrending.first {
                             NavigationLink(value: topPost) {
                                 TrendingCard(post: topPost)
                             }
@@ -128,13 +133,13 @@ struct DiscoverView: View {
                             .padding(.horizontal, BTSpacing.lg)
 
                             LazyVStack(spacing: 0) {
-                                ForEach(Array(viewModel.trendingPosts.dropFirst())) { post in
+                                ForEach(Array(filteredTrending.dropFirst())) { post in
                                     postRow(post)
                                 }
                             }
                         } else {
                             LazyVStack(spacing: 0) {
-                                ForEach(viewModel.trendingPosts) { post in
+                                ForEach(filteredTrending) { post in
                                     postRow(post)
                                 }
                             }
@@ -178,8 +183,12 @@ struct DiscoverView: View {
             }
             .background(Color.btBg)
             .refreshable {
-                await viewModel.load()
-                await pinStore.ensureLoaded(for: viewModel.trendingPosts)
+                // Own task: SwiftUI cancels the refresh task on re-render, which
+                // would cancel the requests and show a load error.
+                await Task {
+                    await viewModel.load()
+                    await pinStore.ensureLoaded(for: viewModel.trendingPosts)
+                }.value
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSearch) {

@@ -4,35 +4,54 @@ struct YouView: View {
     @Environment(AppState.self) private var appState
     @Environment(OfflineStore.self) private var offline
     @Environment(NotificationStore.self) private var notifications
-    @Environment(DayOneStore.self) private var dayOne: DayOneStore?
-    @State private var showDayOne = false
     @State private var showNotifications = false
     @State private var showSettings = false
     @State private var showFeedback = false
-    @State private var showSignOutConfirm = false
     @State private var postCount = 0
     @State private var replyCount = 0
     @State private var totalScore = 0
     @State private var downvoteCount = 0
     /// Level to celebrate with the one-time banner, if any.
     @State private var pendingLevelUp: AuthorityLevel?
+    /// Set when the Day One banner's X is tapped, so it leaves right away.
+    @State private var dayOneDismissed = false
+
+    private var showDayOneBanner: Bool {
+        guard !dayOneDismissed, let user = appState.currentUser else { return false }
+        return DayOneBannerTracker.shouldShow(userId: user.id, earlyMember: user.earlyMember)
+    }
 
     var body: some View {
         @Bindable var appState = appState
         NavigationStack {
             ScrollView {
                 VStack(spacing: BTSpacing.xxl) {
-                    // One-time level-up banner (shown once per level, above the identity card)
-                    if let level = pendingLevelUp {
-                        LevelUpBanner(level: level) {
-                            if let user = appState.currentUser, let aura = user.aura {
-                                LevelUpTracker.markSeen(userId: user.id, aura: aura)
+                    // One-time banners above the identity card: Day One (once
+                    // ever), then level-up (once per level). Each is dismissed
+                    // on its own.
+                    if showDayOneBanner || pendingLevelUp != nil {
+                        VStack(spacing: BTSpacing.md) {
+                            if showDayOneBanner {
+                                DayOneBanner {
+                                    if let user = appState.currentUser {
+                                        DayOneBannerTracker.markDismissed(userId: user.id)
+                                    }
+                                    withAnimation { dayOneDismissed = true }
+                                }
+                                .transition(.opacity)
                             }
-                            withAnimation { pendingLevelUp = nil }
+                            if let level = pendingLevelUp {
+                                LevelUpBanner(level: level) {
+                                    if let user = appState.currentUser, let aura = user.aura {
+                                        LevelUpTracker.markSeen(userId: user.id, aura: aura)
+                                    }
+                                    withAnimation { pendingLevelUp = nil }
+                                }
+                                .transition(.opacity)
+                            }
                         }
                         .padding(.horizontal, BTSpacing.lg)
                         .padding(.top, BTSpacing.md)
-                        .transition(.opacity)
                     }
 
                     // Identity strip
@@ -41,13 +60,7 @@ struct YouView: View {
                                       totalScore: totalScore, downvoteCount: downvoteCount,
                                       homeShortCode: appState.homeNeighborhood?.shortCode)
                             .padding(.horizontal, BTSpacing.lg)
-                            .padding(.top, pendingLevelUp == nil ? BTSpacing.md : 0)
-
-                        // Day One tile: only for one of the first 50 accounts to post
-                        if let slot = dayOne?.slot(for: user.id) {
-                            DayOneTile(slot: slot) { showDayOne = true }
-                                .padding(.horizontal, BTSpacing.lg)
-                        }
+                            .padding(.top, pendingLevelUp == nil && !showDayOneBanner ? BTSpacing.md : 0)
 
                         // Authority card (tier name in display type, progress, levels left)
                         if let aura = user.aura {
@@ -68,10 +81,6 @@ struct YouView: View {
                     // Personal board — posts run full-width like the Feed (the board
                     // pads its own header/empty state); don't wrap it in horizontal padding.
                     PersonalBoard()
-
-                    // Sign out (bottom — destructive, away from the primary actions)
-                    signOutRow
-                        .padding(.horizontal, BTSpacing.lg)
 
                     Spacer(minLength: BTSpacing.xxxl)
                 }
@@ -100,15 +109,6 @@ struct YouView: View {
             .sheet(isPresented: $showNotifications) {
                 NotificationsView()
             }
-            .sheet(isPresented: $showDayOne) {
-                Group {
-                    if let slot = appState.currentUser.flatMap({ dayOne?.slot(for: $0.id) }) {
-                        DayOneSheet(slot: slot)
-                    }
-                }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-            }
             .sheet(isPresented: $showSettings) {
                 NavigationStack {
                     SettingsHubView()
@@ -116,12 +116,6 @@ struct YouView: View {
             }
             .sheet(isPresented: $showFeedback) {
                 FeedbackView()
-            }
-            .alert("Sign out of BlockTalk?", isPresented: $showSignOutConfirm) {
-                Button("Cancel", role: .cancel) {}
-                Button("Sign Out", role: .destructive) { appState.signOut() }
-            } message: {
-                Text("You'll need to sign back in with Apple to continue.")
             }
         }
     }
@@ -134,7 +128,7 @@ struct YouView: View {
         } label: {
             VStack(alignment: .leading, spacing: BTSpacing.md) {
                 HStack(spacing: BTSpacing.sm) {
-                    Text("📬 NOTIFICATIONS")
+                    BTIconLabel(icon: .inbox, title: "NOTIFICATIONS", iconSize: 11, spacing: 5)
                         .font(BTFont.monoBold(size: 10))
                         .tracking(1)
                         .foregroundStyle(Color.btText3)
@@ -266,37 +260,6 @@ struct YouView: View {
             if due != pendingLevelUp { pendingLevelUp = due }
         } catch {
             print("Failed to load aura: \(error)")
-        }
-    }
-
-    private var signOutRow: some View {
-        footerButton(icon: "rectangle.portrait.and.arrow.right", title: "Sign Out", isDestructive: true) {
-            showSignOutConfirm = true
-        }
-        .background(Color.btSurface)
-        .cornerRadius(BTRadius.md)
-        .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
-    }
-
-    private func footerButton(icon: String, title: String, isDestructive: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: BTSpacing.md) {
-                Image(systemName: icon)
-                    .font(.system(size: 15))
-                    .foregroundStyle(isDestructive ? Color.btPink : Color.btText2)
-                    .frame(width: 24)
-
-                Text(title)
-                    .font(BTFont.bodyMedium(size: 15))
-                    .foregroundStyle(isDestructive ? Color.btPink : Color.btText)
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.btText3)
-            }
-            .padding(BTSpacing.lg)
         }
     }
 }

@@ -1,9 +1,17 @@
 import UIKit
 
 enum ShareHelper {
+    /// The public link for a post. blocktalk.nyc/p/<id> shows the post on the
+    /// web (author hidden) and gives Messages its preview card; with universal
+    /// links set up, it opens the post in the app instead.
+    static func postURL(id: UUID) -> URL {
+        URL(string: "https://blocktalk.nyc/p/\(id.uuidString.lowercased())")!
+    }
+
+    /// Shares the link only. The preview card carries the post's first line,
+    /// so sending the text as well would show it twice.
     static func sharePost(_ post: Post) {
-        let url = "https://blocktalk.nyc/p/\(post.id.uuidString)"
-        present(items: ["\(post.text)\n\n\(url)", URL(string: url)!])
+        present(items: [postURL(id: post.id)])
     }
 
     /// Share raw text only (used by the discarded-post "copy text" action).

@@ -41,6 +41,10 @@ struct IdentityStrip: View {
                     if let homeShortCode {
                         HomeBadge(shortCode: homeShortCode)
                     }
+                    // Same gold chip the member's posts carry. Display only.
+                    if user.earlyMember == true {
+                        DayOneBadge()
+                    }
                 }
 
                 // Stats — one text run so it lays out on a single baseline and

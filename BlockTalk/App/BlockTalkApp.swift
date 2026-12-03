@@ -38,6 +38,7 @@ struct BlockTalkApp: App {
     @State private var appState = AppState()
     @State private var locationService = LocationService()
     @State private var moderation = ModerationStore()
+    @State private var blockStore = BlockStore()
     @State private var offline = OfflineStore()
     @State private var localContent = LocalContentStore()
     @State private var edits = ContentEditStore()
@@ -45,7 +46,6 @@ struct BlockTalkApp: App {
     @State private var notifications = NotificationStore()
     @State private var neighborhoodCache = NeighborhoodCache()
     @State private var enrollments = EnrollmentStore()
-    @State private var dayOne = DayOneStore()
     /// Drives the cosmetic launch logo overlay ONLY. Never touched by session restore
     /// or any network call — dismissed by a local, hard-capped timer (see body .task),
     /// so it can never trap the app. Starts true so the logo shows the instant we render.
@@ -75,6 +75,7 @@ struct BlockTalkApp: App {
             .environment(appState)
             .environment(locationService)
             .environment(moderation)
+            .environment(blockStore)
             .environment(offline)
             .environment(localContent)
             .environment(pinStore)
@@ -82,16 +83,12 @@ struct BlockTalkApp: App {
             .environment(neighborhoodCache)
             .environment(enrollments)
             .environment(edits)
-            .environment(dayOne)
             // The launch load runs before a fresh sign-in has a session, and the
             // neighborhoods table is readable only when signed in, so reload the
             // cache once the user reaches the app if it came back empty.
             .task(id: appState.stage) {
                 if appState.stage == .app, neighborhoodCache.neighborhoods.isEmpty {
                     await neighborhoodCache.loadAll()
-                }
-                if appState.stage == .app, !dayOne.loaded {
-                    await dayOne.loadAll()
                 }
             }
             .preferredColorScheme(.dark)
@@ -125,6 +122,7 @@ struct BlockTalkApp: App {
                     .environment(appState)
                     .environment(locationService)
                     .environment(moderation)
+                    .environment(blockStore)
                     .environment(offline)
                     .environment(localContent)
                     .environment(pinStore)
@@ -152,6 +150,7 @@ struct BlockTalkApp: App {
                 .environment(appState)
                 .environment(locationService)
                 .environment(moderation)
+                .environment(blockStore)
                 .environment(offline)
                 .environment(localContent)
                 .environment(pinStore)
@@ -182,6 +181,7 @@ struct BlockTalkApp: App {
                     // Reported and appealed posts, so the flag and Appeal states
                     // survive a relaunch.
                     Task { await moderation.load(userId: userId) }
+                    Task { await blockStore.load(userId: userId) }
                 }
                 // Signed out (or account deleted): every session store must go, or a
                 // second Apple ID on this phone inherits the first one's posts, edits,
@@ -196,6 +196,7 @@ struct BlockTalkApp: App {
                     notifications.reset()
                     enrollments.reset()
                     moderation.reset()
+                    blockStore.reset()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -278,10 +279,8 @@ struct BlockTalkApp: App {
         }
         #endif
 
-        // Load the neighborhood cache and the Day One slots at startup, together.
-        async let hoods: Void = neighborhoodCache.loadAll()
-        async let slots: Void = dayOne.loadAll()
-        _ = await (hoods, slots)
+        // Load the neighborhood cache at startup.
+        await neighborhoodCache.loadAll()
 
         do {
             let session = try await supabase.auth.session

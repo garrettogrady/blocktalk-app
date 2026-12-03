@@ -6,23 +6,24 @@ struct InviteCodeView: View {
     @State private var isValidating = false
     @State private var error: String?
     @FocusState private var focused: Bool
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("EARLY ACCESS")
+            Text("PRE-LAUNCH")
                 .font(BTFont.monoBold(size: 13))
                 .foregroundStyle(Color.btLime)
                 .tracking(3)
                 .padding(.bottom, BTSpacing.lg)
 
-            Text("Enter your\ninvite code.")
+            Text("Thank you for\nbeing here.")
                 .font(BTFont.display(size: 34))
                 .foregroundStyle(Color.btText)
                 .tracking(-0.8)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("BlockTalk is invite-only right now. Enter the code you received to get started.")
+            Text("This is BlockTalk in pre-launch. Enter your code to get in.")
                 .font(BTFont.body(size: 14))
                 .foregroundStyle(Color.btText2)
                 .padding(.top, BTSpacing.md)
@@ -74,6 +75,23 @@ struct InviteCodeView: View {
                 .cornerRadius(BTRadius.lg)
             }
             .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty || isValidating)
+
+            // The way in for people without a code: the website quiz.
+            Button {
+                openURL(LaunchState.surveyURL)
+            } label: {
+                Text("No code? Take the survey")
+                    .font(BTFont.bodyBold(size: 14))
+                    .tracking(0.4)
+                    .foregroundStyle(Color.btText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: BTRadius.lg)
+                            .stroke(Color.btLine2, lineWidth: 1)
+                    )
+            }
+            .padding(.top, BTSpacing.md)
         }
         .padding(.horizontal, BTSpacing.xxl)
         .padding(.top, BTSpacing.xxxl)
@@ -84,8 +102,11 @@ struct InviteCodeView: View {
     }
 
     private func validateCode() {
-        guard let userId = appState.session?.user.id else { return }
-        let trimmed = code.trimmingCharacters(in: .whitespaces)
+        guard let userId = appState.session?.user.id else {
+            error = "Not signed in. Please restart the app."
+            return
+        }
+        let trimmed = code.trimmingCharacters(in: .whitespaces).uppercased()
         guard !trimmed.isEmpty else { return }
 
         isValidating = true
