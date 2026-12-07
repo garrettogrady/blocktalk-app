@@ -68,15 +68,23 @@ struct ReplyNode: View {
                         .padding(BTSpacing.lg)
                 } else {
                 VStack(alignment: .leading, spacing: BTSpacing.sm) {
-                    // Meta row
-                    HStack(spacing: 6) {
-                        if let a = reply.author {
+                    // Meta row. The alias stays whole on one line. When the row is
+                    // too narrow for everything (nested replies, long aliases) the
+                    // badges move to a second line; the alias never breaks mid-word.
+                    if let a = reply.author {
+                        let alias = HStack(spacing: 6) {
                             Text("@\(a.username)")
                                 .font(BTFont.bodySemibold(size: 11))
                                 .foregroundStyle(authorLevel?.tier.color ?? Color.btText)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                             Text("#\(a.userNumber.formatted(.number))")
                                 .font(BTFont.mono(size: 11))
                                 .foregroundStyle(Color.btText3)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        let badges = HStack(spacing: 6) {
                             if a.earlyMember == true {
                                 DayOneBadge()
                             }
@@ -85,7 +93,12 @@ struct ReplyNode: View {
                             }
                             HomeBadge(shortCode: a.homeShortCode)
                         }
-                        Spacer(minLength: 0)
+                        .fixedSize()
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { alias; badges }
+                            VStack(alignment: .leading, spacing: 6) { alias; badges }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     // Body text

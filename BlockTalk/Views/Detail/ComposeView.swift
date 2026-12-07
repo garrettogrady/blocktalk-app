@@ -595,7 +595,8 @@ struct ComposeView: View {
     private func routeAfterPost() {
         appState.composeDraft = ""
         appState.composeDraftImage = nil
-        if pushManager.permissionState == .undetermined {
+        if PushAskThrottle.shouldAsk(after: .post, state: pushManager.permissionState) {
+            PushAskThrottle.markAsked()
             showPushAsk = true
             return
         }

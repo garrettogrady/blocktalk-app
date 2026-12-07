@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PushPermissionSheet: View {
     @Environment(\.dismiss) private var dismiss
+    /// Shown after a vote, where "when people reply" would not make sense yet.
+    var general = false
 
     var body: some View {
         VStack(spacing: BTSpacing.xl) {
@@ -12,12 +14,14 @@ struct PushPermissionSheet: View {
                 .foregroundStyle(Color.btLime)
 
             VStack(spacing: BTSpacing.sm) {
-                Text("Want to know when\npeople reply?")
+                Text(general ? "Turn on\nnotifications?" : "Want to know when\npeople reply?")
                     .font(BTFont.display(size: 24))
                     .foregroundStyle(Color.btText)
                     .multilineTextAlignment(.center)
 
-                Text("Replies on posts you follow, and your own level-ups. Never spam.")
+                Text(general
+                     ? "So you hear when someone replies to you or to a post you follow. Never spam."
+                     : "Replies on posts you follow, and your own level-ups. Never spam.")
                     .font(BTFont.body(size: 14))
                     .foregroundStyle(Color.btText2)
                     .multilineTextAlignment(.center)
@@ -112,21 +116,36 @@ struct PushNudgeRow: View {
     }
 }
 
-/// Limits the "Want to know when people reply?" prompt after sending a reply
-/// to once a day, and only while iOS has never been asked.
+/// One rule for when the app offers to turn on push. Posting, replying or
+/// voting each count as a moment to ask, at most once a day and three times in
+/// all, and only while iOS itself has never been asked. Tapping a bell always
+/// asks, because the person has just said they want to be notified. After the
+/// third ask only the "Push is off" row on the You tab remains.
 enum PushAskThrottle {
-    private static let key = "push.lastReplyAsk"
-    static let interval: TimeInterval = 24 * 60 * 60
+    enum Trigger { case post, reply, vote, bell }
 
-    static func shouldAskAfterReply(state: PushPermissionState, now: Date = Date(),
-                                    defaults: UserDefaults = .standard) -> Bool {
+    private static let key = "push.lastReplyAsk"
+    private static let countKey = "push.askCount"
+    static let interval: TimeInterval = 24 * 60 * 60
+    static let maxAsks = 3
+
+    static func shouldAsk(after trigger: Trigger, state: PushPermissionState, now: Date = Date(),
+                          defaults: UserDefaults = .standard) -> Bool {
         guard state == .undetermined else { return false }
+        if trigger == .bell { return true }
+        guard defaults.integer(forKey: countKey) < maxAsks else { return false }
         guard let last = defaults.object(forKey: key) as? Date else { return true }
         return now.timeIntervalSince(last) >= interval
     }
 
+    static func shouldAskAfterReply(state: PushPermissionState, now: Date = Date(),
+                                    defaults: UserDefaults = .standard) -> Bool {
+        shouldAsk(after: .reply, state: state, now: now, defaults: defaults)
+    }
+
     static func markAsked(now: Date = Date(), defaults: UserDefaults = .standard) {
         defaults.set(now, forKey: key)
+        defaults.set(defaults.integer(forKey: countKey) + 1, forKey: countKey)
     }
 }
 

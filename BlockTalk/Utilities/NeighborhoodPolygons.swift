@@ -210,3 +210,48 @@ enum HomeLocator {
             .map { Neighborhood(id: UUID(), name: $0.name, shortCode: $0.shortCode, borough: $0.borough) }
     }
 }
+
+/// Picks the neighborhood outlines worth drawing for the part of the map that
+/// is on screen. The map used to draw all 267 outlines at all times, including
+/// boroughs nowhere near the screen. This keeps the ones whose bounding box
+/// touches the visible region plus a margin, so panning does not reveal a gap.
+struct PolygonCuller {
+    private struct Box {
+        let minLat: Double, maxLat: Double, minLng: Double, maxLng: Double
+    }
+
+    private let polygons: [NeighborhoodPolygon]
+    private let boxes: [Box]
+
+    /// Extra area kept on every side, as a fraction of the visible span.
+    static let margin = 0.5
+
+    init(_ polygons: [NeighborhoodPolygon]) {
+        self.polygons = polygons
+        self.boxes = polygons.map { polygon in
+            var minLat = 90.0, maxLat = -90.0, minLng = 180.0, maxLng = -180.0
+            for ring in polygon.rings {
+                for p in ring {
+                    minLat = min(minLat, p.latitude);  maxLat = max(maxLat, p.latitude)
+                    minLng = min(minLng, p.longitude); maxLng = max(maxLng, p.longitude)
+                }
+            }
+            return Box(minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng)
+        }
+    }
+
+    /// Outlines that overlap `region` grown by `margin` on every side, in the
+    /// original order.
+    func visible(in region: MKCoordinateRegion, margin: Double = PolygonCuller.margin) -> [NeighborhoodPolygon] {
+        let halfLat = region.span.latitudeDelta * (0.5 + margin)
+        let halfLng = region.span.longitudeDelta * (0.5 + margin)
+        let south = region.center.latitude - halfLat, north = region.center.latitude + halfLat
+        let west = region.center.longitude - halfLng, east = region.center.longitude + halfLng
+        var result: [NeighborhoodPolygon] = []
+        for (i, box) in boxes.enumerated()
+        where box.maxLat >= south && box.minLat <= north && box.maxLng >= west && box.minLng <= east {
+            result.append(polygons[i])
+        }
+        return result
+    }
+}

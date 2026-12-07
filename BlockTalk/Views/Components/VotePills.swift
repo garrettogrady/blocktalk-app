@@ -15,6 +15,7 @@ struct VotePills: View {
 
     @State private var vote: Int = 0        // -1, 0, 1
     @State private var hasEverVoted = false
+    @State private var showPushAsk = false
 
     private var upCount: Int { upvoteCount + (vote == 1 ? 1 : 0) }
     private var downCount: Int { downvoteCount + (vote == -1 ? 1 : 0) }
@@ -33,17 +34,28 @@ struct VotePills: View {
         // twice. Counts stay visible (hasEverVoted) — only the highlight resets.
         .onChange(of: upvoteCount) { _, _ in vote = 0 }
         .onChange(of: downvoteCount) { _, _ in vote = 0 }
+        .sheet(isPresented: $showPushAsk) { PushPermissionSheet(general: true) }
+    }
+
+    /// Voting is one of the moments the app may offer push (see PushAskThrottle).
+    private func offerPushAfterVote() {
+        guard PushAskThrottle.shouldAsk(after: .vote, state: pushManager.permissionState) else { return }
+        PushAskThrottle.markAsked()
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            showPushAsk = true
+        }
     }
 
     private func tapUp() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if vote == 1 { vote = 0; onClear() } else { vote = 1; onUpvote() }
+        if vote == 1 { vote = 0; onClear() } else { vote = 1; onUpvote(); offerPushAfterVote() }
         hasEverVoted = true
     }
 
     private func tapDown() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if vote == -1 { vote = 0; onClear() } else { vote = -1; onDownvote() }
+        if vote == -1 { vote = 0; onClear() } else { vote = -1; onDownvote(); offerPushAfterVote() }
         hasEverVoted = true
     }
 

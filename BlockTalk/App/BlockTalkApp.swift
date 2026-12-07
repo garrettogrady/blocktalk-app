@@ -57,7 +57,17 @@ struct BlockTalkApp: App {
             Group {
                 switch appState.stage {
                 case .splash:
+                    #if DEBUG
+                    // Testing hook: open the map directly, no sign-in, e.g.
+                    //   xcrun simctl launch booted com.blocktalk.nyc -debugMap
+                    if ProcessInfo.processInfo.arguments.contains("-debugMap") {
+                        MapTabView()
+                    } else {
+                        SplashView()
+                    }
+                    #else
                     SplashView()
+                    #endif
                 case .inviteCode:
                     InviteCodeView()
                 case .how:

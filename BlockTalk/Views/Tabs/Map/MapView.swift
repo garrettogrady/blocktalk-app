@@ -26,6 +26,12 @@ struct MapTabView: View {
     @State private var dropTaggedPlace: TaggedPlace?
     @FocusState private var dropSearchFocused: Bool
     @State private var polygons: [NeighborhoodPolygon] = []
+    /// Only the outlines on or near the screen are drawn (see PolygonCuller).
+    /// `polygons` stays the full list for taps, the pin fence and lookups.
+    @State private var culler = PolygonCuller([])
+    @State private var drawnPolygons: [NeighborhoodPolygon] = []
+    /// Testing switch: draw every outline all the time, as the map did before.
+    @AppStorage("map.drawAllOutlines") private var drawAllOutlines = false
     /// The neighborhood the user tapped — highlighted + named in a bottom card,
     /// pending confirmation. Tap-to-select-then-confirm (not instant navigate).
     @State private var selectedNeighborhood: String?
@@ -89,7 +95,7 @@ struct MapTabView: View {
             MapReader { proxy in
             Map(position: $cameraPosition, interactionModes: .all) {
                 // Neighborhood polygon overlays
-                ForEach(polygons) { polygon in
+                ForEach(drawAllOutlines ? polygons : drawnPolygons) { polygon in
                     let isCurrent = isCurrentNeighborhood(polygon.name)
                     let isSelected = selectedNeighborhood == polygon.name
                     ForEach(Array(polygon.rings.enumerated()), id: \.offset) { _, ring in
@@ -171,6 +177,11 @@ struct MapTabView: View {
             // reticle is a fixed screen overlay, so it glides with the map anyway;
             // the drop coordinate and in-range check refresh when the finger lifts,
             // which is before "Drop pin here" can be tapped.
+            // Runs while the map moves so outlines are ready before they scroll
+            // into view. It only touches state when the set of outlines changes.
+            .onMapCameraChange(frequency: .continuous) { context in
+                updateDrawnPolygons(for: context.region)
+            }
             .onMapCameraChange { context in
                 guard viewModel.isDropMode else { return }
                 viewModel.updateRadius(from: context.region)
@@ -540,6 +551,25 @@ struct MapTabView: View {
         }
         .task {
             polygons = NeighborhoodPolygonLoader.load()
+            culler = PolygonCuller(polygons)
+            #if DEBUG
+            // Design/testing hook: start the map at a chosen zoom, e.g.
+            //   -debugMap -mapDebugSpan 0.4 -mapDebugLat 40.72 -mapDebugLng -73.95
+            let debugSpan = UserDefaults.standard.double(forKey: "mapDebugSpan")
+            if debugSpan > 0 {
+                let lat = UserDefaults.standard.double(forKey: "mapDebugLat")
+                let lng = UserDefaults.standard.double(forKey: "mapDebugLng")
+                cameraPosition = .region(MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: lat == 0 ? 40.7193 : lat,
+                                                   longitude: lng == 0 ? -73.9911 : lng),
+                    span: MKCoordinateSpan(latitudeDelta: debugSpan, longitudeDelta: debugSpan * 0.8)))
+            }
+            #endif
+            if let region = cameraPosition.region {
+                updateDrawnPolygons(for: region)
+            } else {
+                drawnPolygons = polygons
+            }
             // Also handle the case where the Map tab is being created for the
             // first time by this very hand-off — onChange never saw the flip,
             // so honor the pending request as soon as the polygons are ready.
@@ -1225,6 +1255,19 @@ struct HouseBlueDot: View {
                 isPulsing = true
             }
         }
+    }
+}
+
+private extension MapTabView {
+    /// Refresh the outlines being drawn for the region on screen. Assigns only
+    /// when the set changes, so a drag does not re-render the map every frame.
+    func updateDrawnPolygons(for region: MKCoordinateRegion) {
+        let next = culler.visible(in: region)
+        guard next.map(\.id) != drawnPolygons.map(\.id) else { return }
+        drawnPolygons = next
+        #if DEBUG
+        print("[Map] drawing \(drawAllOutlines ? polygons.count : next.count) of \(polygons.count) outlines")
+        #endif
     }
 }
 

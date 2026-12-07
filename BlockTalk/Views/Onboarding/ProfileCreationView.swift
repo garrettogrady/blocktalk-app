@@ -644,7 +644,18 @@ struct UsernameCreationView: View {
                 // with a neighborhood-specific message — never write the synthetic
                 // UUID (the insert would fail and surface a misleading "alias taken").
                 let service = NeighborhoodService()
-                guard let resolvedHood = try? await service.fetchByName(hood.name) else {
+                let lookup: Neighborhood?
+                do {
+                    lookup = try await service.fetchByName(hood.name)
+                } catch {
+                    // The lookup itself failed (no connection, timeout). That says
+                    // nothing about the neighborhood, so don't blame it.
+                    await MainActor.run {
+                        saveError = "Couldn't reach BlockTalk. Check your connection and try again."
+                    }
+                    return
+                }
+                guard let resolvedHood = lookup else {
                     await MainActor.run {
                         saveError = "\(hood.name) isn't available yet. Please pick another neighborhood."
                     }

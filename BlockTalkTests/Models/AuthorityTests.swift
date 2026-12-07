@@ -273,6 +273,36 @@ final class ShareHelperTests: XCTestCase {
 }
 
 final class PushAskThrottleTests: XCTestCase {
+    func testAsksAfterAnyActionAtMostThreeTimesAndBellAlwaysAsks() {
+        let suite = "PushAskThrottleTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = PushAskThrottle.interval
+
+        for trigger in [PushAskThrottle.Trigger.vote, .post, .reply] {
+            XCTAssertTrue(PushAskThrottle.shouldAsk(after: trigger, state: .undetermined, now: now, defaults: defaults))
+            PushAskThrottle.markAsked(now: now, defaults: defaults)
+            // Same day, any action: no second ask.
+            XCTAssertFalse(PushAskThrottle.shouldAsk(after: .vote, state: .undetermined,
+                                                     now: now.addingTimeInterval(3600), defaults: defaults))
+            now = now.addingTimeInterval(day)
+        }
+        // Three asks used up: posting, replying and voting stop asking for good.
+        now = now.addingTimeInterval(30 * day)
+        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .post, state: .undetermined, now: now, defaults: defaults))
+        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .vote, state: .undetermined, now: now, defaults: defaults))
+        // A bell tap still asks, unless iOS has already been answered.
+        XCTAssertTrue(PushAskThrottle.shouldAsk(after: .bell, state: .undetermined, now: now, defaults: defaults))
+        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .bell, state: .denied, now: now, defaults: defaults))
+    }
+
+    func testFlatironDistrictLooksUpTheDatabaseName() {
+        XCTAssertEqual(NeighborhoodService.databaseName(for: "Flatiron District"), "Flatiron")
+        XCTAssertEqual(NeighborhoodService.databaseName(for: "flatiron district"), "Flatiron")
+        XCTAssertEqual(NeighborhoodService.databaseName(for: "Chelsea"), "Chelsea")
+    }
+
     func testAsksAfterAReplyAtMostOnceADayAndOnlyWhileUndetermined() {
         let suite = "PushAskThrottleTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

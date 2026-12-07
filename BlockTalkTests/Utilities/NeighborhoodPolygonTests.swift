@@ -1,5 +1,6 @@
 import XCTest
 import CoreLocation
+import MapKit
 @testable import BlockTalk
 
 final class NeighborhoodPolygonTests: XCTestCase {
@@ -159,5 +160,44 @@ final class NeighborhoodPolygonLookupTests: XCTestCase {
         let bowery = CLLocationCoordinate2D(latitude: 40.7185, longitude: -73.9960)
         XCTAssertTrue(chinatown.contains(bowery))
         XCTAssertFalse(les.contains(bowery))
+    }
+
+    // MARK: - Drawing only what is on screen
+
+    private func region(_ lat: Double, _ lng: Double, span: Double) -> MKCoordinateRegion {
+        MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+                           span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))
+    }
+
+    func testCullerKeepsWhatIsOnScreenAndDropsFarBoroughs() {
+        let all = NeighborhoodPolygonLoader.load()
+        let culler = PolygonCuller(all)
+        // The map's opening view: Lower East Side, a couple of miles across.
+        let names = Set(culler.visible(in: region(40.7193, -73.9911, span: 0.03)).map(\.name))
+        XCTAssertTrue(names.contains("Lower East Side"))
+        XCTAssertTrue(names.contains("Chinatown"))
+        XCTAssertFalse(names.contains("Riverdale"))
+        XCTAssertFalse(names.contains("Tottenville"))
+        XCTAssertLessThan(names.count, 60)
+    }
+
+    func testCullerKeepsEveryOutlineThatTouchesTheScreen() {
+        let all = NeighborhoodPolygonLoader.load()
+        let culler = PolygonCuller(all)
+        let view = region(40.7193, -73.9911, span: 0.03)
+        let drawn = Set(culler.visible(in: view).map(\.id))
+        // Any outline with a corner inside the visible region must be drawn.
+        for polygon in all {
+            let onScreen = polygon.rings.contains { ring in
+                ring.contains { abs($0.latitude - view.center.latitude) <= view.span.latitudeDelta / 2
+                    && abs($0.longitude - view.center.longitude) <= view.span.longitudeDelta / 2 }
+            }
+            if onScreen { XCTAssertTrue(drawn.contains(polygon.id), "\(polygon.name) is on screen but not drawn") }
+        }
+    }
+
+    func testCullerDrawsEverythingWhenTheWholeCityIsOnScreen() {
+        let all = NeighborhoodPolygonLoader.load()
+        XCTAssertEqual(PolygonCuller(all).visible(in: region(40.70, -73.95, span: 1.0)).count, all.count)
     }
 }

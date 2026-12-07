@@ -30,7 +30,16 @@ struct NeighborhoodService {
         return try await fetchByName(name)
     }
 
+    /// The Supabase name for a neighborhood as the app's own lists spell it.
+    /// The picker and the bundled outlines say "Flatiron District"; the table
+    /// says "Flatiron". Every lookup by name goes through this, so no caller
+    /// can forget the translation (sign-up did, and Flatiron could not be chosen).
+    static func databaseName(for name: String) -> String {
+        polygonNameAliases.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value ?? name
+    }
+
     func fetchByName(_ name: String) async throws -> Neighborhood? {
+        let name = Self.databaseName(for: name)
         // Case-INSENSITIVE match: the bundled polygon names and the Supabase table
         // names differ in casing for some neighborhoods (e.g. polygon "Nolita" vs
         // table "NoLita"). A case-sensitive .eq returned zero rows, so the neighborhood
