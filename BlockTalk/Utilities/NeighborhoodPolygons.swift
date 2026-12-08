@@ -206,7 +206,7 @@ enum HomeLocator {
     /// by name when the profile is created, exactly as for a pick from the list.
     static func neighborhood(for polygonName: String) -> Neighborhood? {
         NeighborhoodDirectory.all
-            .first { $0.name.caseInsensitiveCompare(polygonName) == .orderedSame }
+            .first { NeighborhoodService.sameNeighborhood($0.name, polygonName) }
             .map { Neighborhood(id: UUID(), name: $0.name, shortCode: $0.shortCode, borough: $0.borough) }
     }
 }

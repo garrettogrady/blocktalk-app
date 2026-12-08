@@ -313,7 +313,7 @@ enum NeighborhoodDirectory {
     }
 
     static func shortCode(forName name: String) -> String? {
-        all.first { $0.name == name }?.shortCode
+        all.first { NeighborhoodService.sameNeighborhood($0.name, name) }?.shortCode
     }
 
     static func grouped() -> [(borough: String, entries: [Entry])] {

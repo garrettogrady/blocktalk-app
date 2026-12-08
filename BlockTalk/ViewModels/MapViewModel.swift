@@ -86,14 +86,20 @@ final class MapViewModel {
 
     func loadTalkingCount(name: String) async {
         do {
-            guard let neighborhood = neighborhoods.first(where: { $0.name == name }) else { return }
+            // Match by key, not raw name: the tapped outline says "Nolita" or
+            // "Flatiron District" where the database says "NoLita" / "Flatiron".
+            // If the list never loaded, ask the database directly.
+            let listed = neighborhoods.first(where: { NeighborhoodService.sameNeighborhood($0.name, name) })
+            let fetched = listed == nil ? try await neighborhoodService.fetchByName(name) : nil
+            guard let neighborhood = listed ?? fetched else { return }
             let count: Int = try await supabase.rpc("neighborhood_talking", params: ["nid": neighborhood.id.uuidString])
                 .execute()
                 .value
             talkingCounts[name] = count
         } catch {
+            // Leave it unset: the card hides the count when it is unknown. A
+            // failed lookup must not read as "0 talking".
             print("Failed to load talking count for \(name): \(error)")
-            talkingCounts[name] = 0
         }
     }
 

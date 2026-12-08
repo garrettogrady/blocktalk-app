@@ -38,6 +38,18 @@ struct NeighborhoodService {
         polygonNameAliases.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value ?? name
     }
 
+    /// One comparison key for a neighborhood name, however it is spelled: the
+    /// database name, lowercased. "Flatiron District" and "Flatiron" share a key,
+    /// and so do "Nolita" and "NoLita". Compare keys, never raw names, whenever
+    /// a name from the app's own lists meets a name from the database.
+    static func key(_ name: String) -> String {
+        databaseName(for: name).lowercased()
+    }
+
+    static func sameNeighborhood(_ a: String, _ b: String) -> Bool {
+        key(a) == key(b)
+    }
+
     func fetchByName(_ name: String) async throws -> Neighborhood? {
         let name = Self.databaseName(for: name)
         // Case-INSENSITIVE match: the bundled polygon names and the Supabase table

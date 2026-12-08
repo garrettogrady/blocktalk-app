@@ -910,7 +910,7 @@ struct MapTabView: View {
 
     /// Bottom card shown after tapping a neighborhood: names it + confirms.
     private func selectionCard(_ name: String) -> some View {
-        let boro = NeighborhoodDirectory.all.first { $0.name == name }?.borough
+        let boro = NeighborhoodDirectory.all.first { NeighborhoodService.sameNeighborhood($0.name, name) }?.borough
         return VStack(alignment: .leading, spacing: BTSpacing.sm) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -923,13 +923,17 @@ struct MapTabView: View {
                                 .font(BTFont.monoBold(size: 9))
                                 .tracking(1.2)
                                 .foregroundStyle(Color.btText3)
-                            Text("·").foregroundStyle(Color.btText3)
                         }
-                        Circle().fill(Color.btLime).frame(width: 5, height: 5)
-                        Text("\(viewModel.talkingCounts[name] ?? 0) talking")
-                            .font(BTFont.monoBold(size: 9))
-                            .tracking(0.8)
-                            .foregroundStyle(Color.btLime)
+                        // Shown only once the count is known, so a slow or failed
+                        // load never displays as "0 talking".
+                        if let talking = viewModel.talkingCounts[name] {
+                            if boro != nil { Text("·").foregroundStyle(Color.btText3) }
+                            Circle().fill(Color.btLime).frame(width: 5, height: 5)
+                            Text("\(talking) talking")
+                                .font(BTFont.monoBold(size: 9))
+                                .tracking(0.8)
+                                .foregroundStyle(Color.btLime)
+                        }
                     }
                 }
                 Spacer()
@@ -1153,7 +1157,7 @@ struct MapTabView: View {
     private func openFeed(_ name: String) {
         if let cached = neighborhoodCache.neighborhood(named: name) {
             appState.viewingNeighborhood = cached
-        } else if let e = NeighborhoodDirectory.all.first(where: { $0.name.lowercased() == name.lowercased() }) {
+        } else if let e = NeighborhoodDirectory.all.first(where: { NeighborhoodService.sameNeighborhood($0.name, name) }) {
             appState.viewingNeighborhood = Neighborhood(id: UUID(), name: e.name, shortCode: e.shortCode, borough: e.borough)
         } else {
             return

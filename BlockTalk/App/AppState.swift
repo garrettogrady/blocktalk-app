@@ -37,7 +37,7 @@ final class AppState {
     /// only case where posting is allowed.
     var canPostInViewing: Bool {
         guard let p = physicalNeighborhood, let v = viewingNeighborhood else { return false }
-        return p.name.caseInsensitiveCompare(v.name) == .orderedSame
+        return NeighborhoodService.sameNeighborhood(p.name, v.name)
     }
     /// Whether the initial neighborhood has been resolved (prevents resetting on tab switch)
     var hasResolvedInitialNeighborhood = false

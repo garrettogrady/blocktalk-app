@@ -297,6 +297,21 @@ final class PushAskThrottleTests: XCTestCase {
         XCTAssertFalse(PushAskThrottle.shouldAsk(after: .bell, state: .denied, now: now, defaults: defaults))
     }
 
+    func testNeighborhoodNamesMatchAcrossSpellings() {
+        XCTAssertTrue(NeighborhoodService.sameNeighborhood("Flatiron District", "Flatiron"))
+        XCTAssertTrue(NeighborhoodService.sameNeighborhood("Nolita", "NoLita"))
+        XCTAssertFalse(NeighborhoodService.sameNeighborhood("Chelsea", "Clinton"))
+        // The picker's short code lookup works with the database spelling too.
+        XCTAssertEqual(NeighborhoodDirectory.shortCode(forName: "Flatiron"), "FLATIRON")
+        XCTAssertNotNil(NeighborhoodDirectory.shortCode(forName: "NoLita"))
+    }
+
+    func testEveryBundledNameHasItsOwnKey() {
+        // Two different neighborhoods must never collapse to one key.
+        let names = NeighborhoodDirectory.all.map(\.name)
+        XCTAssertEqual(Set(names.map(NeighborhoodService.key)).count, Set(names).count)
+    }
+
     func testFlatironDistrictLooksUpTheDatabaseName() {
         XCTAssertEqual(NeighborhoodService.databaseName(for: "Flatiron District"), "Flatiron")
         XCTAssertEqual(NeighborhoodService.databaseName(for: "flatiron district"), "Flatiron")

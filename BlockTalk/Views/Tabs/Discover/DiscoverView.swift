@@ -260,7 +260,7 @@ struct DiscoverView: View {
             // Use the REAL Supabase id carried on the card (this neighborhood was
             // chosen precisely because it has posts) — never fabricate an id, which
             // would query a non-existent neighborhood and show an empty feed.
-            let entry = NeighborhoodDirectory.all.first { $0.name.caseInsensitiveCompare(n.name) == .orderedSame }
+            let entry = NeighborhoodDirectory.all.first { NeighborhoodService.sameNeighborhood($0.name, n.name) }
             let shortCode = entry?.shortCode ?? String(n.name.prefix(4)).uppercased()
             appState.viewingNeighborhood = Neighborhood(
                 id: n.realId, name: n.name, shortCode: shortCode,

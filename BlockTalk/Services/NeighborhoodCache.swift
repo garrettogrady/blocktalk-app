@@ -16,7 +16,7 @@ final class NeighborhoodCache {
             // repeated neighborhood names across boroughs (e.g. Chelsea), so a future
             // seed could otherwise crash the app on startup. Keep the first match.
             byId = Dictionary(fetched.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            byName = Dictionary(fetched.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+            byName = Dictionary(fetched.map { (NeighborhoodService.key($0.name), $0) }, uniquingKeysWith: { a, _ in a })
         } catch {
             print("NeighborhoodCache: failed to load — \(error)")
         }
@@ -27,6 +27,8 @@ final class NeighborhoodCache {
     }
 
     func neighborhood(named name: String) -> Neighborhood? {
-        byName[name.lowercased()]
+        // Keyed by NeighborhoodService.key so the app's spelling finds the
+        // database row ("Flatiron District" finds "Flatiron").
+        byName[NeighborhoodService.key(name)]
     }
 }
