@@ -8,8 +8,12 @@
 -- Questions and points live in two small tables (survey_questions,
 -- survey_answer_key), so editing a question or a point value later is a row
 -- change, not a function change. Scoring is recomputed here from the literal
--- option text, so a tampered client can't award itself City Slicker. Free
--- text is never scored. Same email twice (same quiz) keeps the newest
+-- option text, so a tampered client can't award itself City Slicker. The
+-- write-in boxes on choice questions are never scored. The free-text
+-- questions (survey_questions.free_text) score on how much was said: 3 or
+-- more distinct words is 1 point, 12 or more is 2. The page shows the score
+-- as a percentage of max_score; the tier minimums are the first whole point
+-- at or above 85% / 60% / 35%. Same email twice (same quiz) keeps the newest
 -- response. A filled honeypot field returns a normal-looking verdict but
 -- stores nothing.
 --
@@ -27,8 +31,8 @@ CREATE TABLE IF NOT EXISTS survey_quizzes (
   transplant_min  INT NOT NULL
 );
 INSERT INTO survey_quizzes (quiz, max_score, slicker_min, blocktalker_min, transplant_min) VALUES
-  ('regular', 11, 10, 7, 4),
-  ('purist',  17, 15, 10, 6)
+  ('regular', 16, 14, 10, 6),
+  ('purist', 22, 19, 14, 8)
 ON CONFLICT (quiz) DO UPDATE SET max_score = EXCLUDED.max_score, slicker_min = EXCLUDED.slicker_min,
   blocktalker_min = EXCLUDED.blocktalker_min, transplant_min = EXCLUDED.transplant_min;
 
@@ -39,27 +43,29 @@ CREATE TABLE IF NOT EXISTS survey_questions (
   prompt TEXT NOT NULL,
   PRIMARY KEY (quiz, q)
 );
+ALTER TABLE survey_questions ADD COLUMN IF NOT EXISTS free_text BOOLEAN NOT NULL DEFAULT false;
 DELETE FROM survey_questions;
-INSERT INTO survey_questions (quiz, q, ord, prompt) VALUES
-  ('regular', 'city',        1, 'When you say "the city," you mean:'),
-  ('regular', 'geo',         2, 'Does the answer to the previous question change depending on where you are geographically located at the time of answering?'),
-  ('regular', 'metrocard',   3, 'A green MetroCard means:'),
-  ('regular', 'tokens',      4, 'Before the MetroCard, you paid for the subway with:'),
-  ('regular', 'brick',       5, 'What does "it''s brick outside" mean?'),
-  ('regular', 'dimes',       6, 'What is Dimes Square?'),
-  ('regular', 'hood_change', 7, 'If you could change anything about this neighborhood, what would it be?'),
-  ('regular', 'nj',          8, 'New Jersey.'),
-  ('purist',  'city',        1, 'When you say "the city," you mean:'),
-  ('purist',  'geo',         2, 'Does the answer to the previous question change depending on where you are geographically located at the time of answering?'),
-  ('purist',  'metrocard',   3, 'A green MetroCard means:'),
-  ('purist',  'wsp',         4, 'Washington Square Park is:'),
-  ('purist',  'tokens',      5, 'Before the MetroCard, you paid for the subway with:'),
-  ('purist',  'brick',       6, 'What does "it''s brick outside" mean?'),
-  ('purist',  'shsat',       7, 'What is the SHSAT?'),
-  ('purist',  'katz',        8, 'Price of a pastrami sandwich from Katz''s in 2005:'),
-  ('purist',  'dimes',       9, 'What is Dimes Square?'),
-  ('purist',  'hood_change', 10, 'If you could change anything about this neighborhood, what would it be?'),
-  ('purist',  'nj',          11, 'New Jersey.');
+INSERT INTO survey_questions (quiz, q, ord, prompt, free_text) VALUES
+  ('regular', 'city', 1, 'When you say "the city," what do you mean?', false),
+  ('regular', 'brick', 2, 'What does "it''s brick outside" mean?', false),
+  ('regular', 'sidewalk', 3, 'Someone stops in the middle of the sidewalk to look at their phone. What do you do?', false),
+  ('regular', 'metrocard', 4, 'A green MetroCard means:', false),
+  ('regular', 'houston', 5, 'You''re meeting someone on the corner of Houston and Ludlow. How do you pronounce Houston?', false),
+  ('regular', 'line', 6, 'You see a line outside a restaurant. What''s your first thought?', false),
+  ('regular', 'ban', 7, 'You have the power to ban one thing from your neighborhood. What is it?', true),
+  ('regular', 'nj', 8, 'New Jersey.', true),
+  ('purist', 'city', 1, 'When you say "the city," what do you mean?', false),
+  ('purist', 'geo', 2, 'Does the answer to the previous question change depending on where you are geographically located at the time of answering?', false),
+  ('purist', 'metrocard', 3, 'A green MetroCard means:', false),
+  ('purist', 'tokens', 4, 'Before the MetroCard, you paid for the subway with:', false),
+  ('purist', 'shsat', 5, 'What is the SHSAT?', false),
+  ('purist', 'wsp', 6, 'Washington Square Park is:', false),
+  ('purist', 'dimes', 7, 'What is Dimes Square?', false),
+  ('purist', 'showtime', 8, '"Showtime!" on the train means:', false),
+  ('purist', 'which_line', 9, 'Which restaurant has a line outside it that you genuinely don''t understand?', false),
+  ('purist', 'far', 10, 'How far away does a friend have to live before it''s considered a long-distance relationship?', false),
+  ('purist', 'bring_back', 11, 'If you could bring back one Lower East Side institution, what would it be?', false),
+  ('purist', 'nj', 12, 'New Jersey.', true);
 
 CREATE TABLE IF NOT EXISTS survey_answer_key (
   quiz   TEXT NOT NULL REFERENCES survey_quizzes(quiz),
@@ -69,50 +75,78 @@ CREATE TABLE IF NOT EXISTS survey_answer_key (
   PRIMARY KEY (quiz, q, option)
 );
 DELETE FROM survey_answer_key;
--- The shared questions score the same in both quizzes.
-INSERT INTO survey_answer_key (quiz, q, option, points)
-SELECT z.quiz, k.q, k.option, k.points
-FROM (VALUES
-  ('city', 'The five boroughs', 2),
-  ('city', 'Manhattan', 2),
-  ('city', 'Manhattan, Brooklyn, and the parts of Queens I can reach without a transfer', 1),
-  ('city', 'The five boroughs plus Long Island', 0),
-  ('city', 'Other', 1),
-  ('geo', 'No. The city is the city.', 1),
-  ('geo', 'Yes. Let me explain.', 2),
-  ('metrocard', 'Reduced fare for seniors', 0),
-  ('metrocard', 'The MTA''s charitable giving program', 0),
-  ('metrocard', 'You are in high school', 2),
-  ('metrocard', 'Limited collector''s edition', 0),
-  ('tokens', 'Dollar bills', 0),
-  ('tokens', 'Quarters', 0),
-  ('tokens', 'Tokens', 2),
-  ('tokens', 'Paper tickets from the kiosk', 0),
-  ('brick', 'It''s snowing very heavily', 0),
-  ('brick', 'There is construction on the street', 0),
-  ('brick', 'It''s cold outside', 2),
-  ('dimes', 'A place for all the delusional people in the city to congregate', 1),
-  ('dimes', 'It doesn''t exist', 1),
-  ('dimes', 'A place where people go out, but if you''re employed they won''t let you into the bars', 1),
-  ('dimes', 'Other', 1)
-) AS k(q, option, points)
-CROSS JOIN (VALUES ('regular'), ('purist')) AS z(quiz);
--- Purist-only questions.
+-- Generated from website/quiz.js; the option text has to match the page exactly.
 INSERT INTO survey_answer_key (quiz, q, option, points) VALUES
+  ('regular', 'city', 'The five boroughs', 2),
+  ('regular', 'city', 'Manhattan', 2),
+  ('regular', 'city', 'Manhattan, Brooklyn, and the parts of Queens I can reach without a transfer', 1),
+  ('regular', 'city', 'The five boroughs plus Long Island', 0),
+  ('regular', 'city', 'Other', 1),
+  ('regular', 'brick', 'It''s snowing very heavily', 0),
+  ('regular', 'brick', 'It''s cold outside', 2),
+  ('regular', 'brick', 'There is construction on the street', 0),
+  ('regular', 'sidewalk', 'Politely walk around them.', 1),
+  ('regular', 'sidewalk', 'Audibly sigh.', 1),
+  ('regular', 'sidewalk', 'Say “I''m fucking walking here.”', 2),
+  ('regular', 'sidewalk', 'Walk directly into them. This is their lesson.', 2),
+  ('regular', 'metrocard', 'Reduced fare for seniors', 0),
+  ('regular', 'metrocard', 'The MTA''s charitable giving program', 0),
+  ('regular', 'metrocard', 'Limited collector''s edition', 0),
+  ('regular', 'metrocard', 'You are in high school', 2),
+  ('regular', 'houston', 'HOW-ston', 2),
+  ('regular', 'houston', 'HYOO-ston', 0),
+  ('regular', 'houston', 'Like the city in Texas', 0),
+  ('regular', 'houston', 'I avoid saying it', 1),
+  ('regular', 'line', 'It must be good.', 0),
+  ('regular', 'line', 'I''ll come back tomorrow.', 1),
+  ('regular', 'line', 'What the fuck is this TikTok fuckboy shit now?', 2),
+  ('regular', 'line', 'Is that good?', 0),
+  ('purist', 'city', 'The five boroughs', 2),
+  ('purist', 'city', 'Manhattan', 2),
+  ('purist', 'city', 'Manhattan, Brooklyn, and the parts of Queens I can reach without a transfer', 1),
+  ('purist', 'city', 'The five boroughs plus Long Island', 0),
+  ('purist', 'city', 'Other', 1),
+  ('purist', 'geo', 'No. The city is the city.', 1),
+  ('purist', 'geo', 'Yes. Let me explain.', 2),
+  ('purist', 'metrocard', 'Reduced fare for seniors', 0),
+  ('purist', 'metrocard', 'The MTA''s charitable giving program', 0),
+  ('purist', 'metrocard', 'Limited collector''s edition', 0),
+  ('purist', 'metrocard', 'You are in high school', 2),
+  ('purist', 'tokens', 'Tokens', 2),
+  ('purist', 'tokens', 'Quarters', 0),
+  ('purist', 'tokens', 'Dollar bills', 0),
+  ('purist', 'tokens', 'Paper tickets from the kiosk', 0),
+  ('purist', 'shsat', 'An STD', 0),
+  ('purist', 'shsat', 'A test', 2),
+  ('purist', 'shsat', 'South of Houston Street after Thompson', 0),
+  ('purist', 'shsat', 'Who cares', 1),
   ('purist', 'wsp', 'NYU''s campus', 0),
-  ('purist', 'wsp', 'Commissioned by Robert Moses as part of his 1939 open space program', 0),
   ('purist', 'wsp', 'A gift from the French to the Duke of York', 0),
   ('purist', 'wsp', 'A former potter''s field with roughly 20,000 New Yorkers still buried under it', 2),
-  ('purist', 'shsat', 'An STD', 0),
-  ('purist', 'shsat', 'South of Houston Street after Thompson', 0),
-  ('purist', 'shsat', 'A test', 2),
-  ('purist', 'shsat', 'Who cares', 1),
-  -- KATZ'S: Matt still owes the 2005 price. Until then no option scores; the
-  -- quiz max stays 17 so the bands already account for it. To score it later:
-  --   UPDATE survey_answer_key SET points = 2 WHERE q = 'katz' AND option = '$12.95';
-  ('purist', 'katz', '$9.75', 0),
-  ('purist', 'katz', '$12.95', 0),
-  ('purist', 'katz', '$17.50', 0);
+  ('purist', 'wsp', 'Commissioned by Robert Moses as part of his 1939 open space program', 0),
+  ('purist', 'dimes', 'A place for all the delusional people in the city to congregate', 1),
+  ('purist', 'dimes', 'It doesn''t exist', 1),
+  ('purist', 'dimes', 'A place where people go out, but if you''re employed they won''t let you into the bars', 1),
+  ('purist', 'dimes', 'Other', 1),
+  ('purist', 'showtime', 'A dance performance', 2),
+  ('purist', 'showtime', 'You''re about to see a magic trick', 0),
+  ('purist', 'showtime', 'Live music', 0),
+  ('purist', 'showtime', 'Time to switch cars', 1),
+  ('purist', 'which_line', 'Scarr''s Pizza', 1),
+  ('purist', 'which_line', 'Clinton St. Baking Company', 1),
+  ('purist', 'which_line', 'Golden Diner', 1),
+  ('purist', 'which_line', 'Katz''s Delicatessen', 1),
+  ('purist', 'which_line', 'All of the above. It''s fucking food.', 2),
+  ('purist', 'which_line', 'Other', 1),
+  ('purist', 'far', 'Another borough', 2),
+  ('purist', 'far', 'More than one subway transfer', 2),
+  ('purist', 'far', 'Above 51st Street', 1),
+  ('purist', 'far', 'New Jersey', 0),
+  ('purist', 'bring_back', 'Max Fish (the original)', 1),
+  ('purist', 'bring_back', 'The Pink Pony', 1),
+  ('purist', 'bring_back', 'The original Essex Market', 1),
+  ('purist', 'bring_back', 'Streit''s Matzo Factory', 1),
+  ('purist', 'bring_back', 'Other', 1);
 
 -- ------------------------------------------------------------
 -- Responses, scans, rants
@@ -152,8 +186,9 @@ CREATE TABLE IF NOT EXISTS survey_scans (
 );
 CREATE INDEX IF NOT EXISTS idx_survey_scans_src ON survey_scans (src, created_at DESC);
 
--- The rant tabs: who / ai / influencers. People write first; the email is
--- attached afterwards if they choose to leave one.
+-- The rant tabs. People write first; an email and/or phone is attached
+-- afterwards if they choose to leave one. 'lines' and 'social' are accepted
+-- ahead of the tab rename (ai -> lines, influencers -> social).
 CREATE TABLE IF NOT EXISTS rant_responses (
   id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -164,6 +199,9 @@ CREATE TABLE IF NOT EXISTS rant_responses (
   user_agent TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_rant_responses_created ON rant_responses (created_at DESC);
+ALTER TABLE rant_responses ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE rant_responses DROP CONSTRAINT IF EXISTS rant_responses_tab_check;
+ALTER TABLE rant_responses ADD CONSTRAINT rant_responses_tab_check CHECK (tab IN ('who','ai','influencers','lines','social'));
 
 -- Locked down: no policies, so anon and authenticated can't touch the rows.
 ALTER TABLE survey_quizzes    ENABLE ROW LEVEL SECURITY;
@@ -177,15 +215,32 @@ REVOKE ALL ON survey_quizzes, survey_questions, survey_answer_key, survey_respon
 -- ------------------------------------------------------------
 -- Scoring
 -- ------------------------------------------------------------
+-- Points for a written answer: distinct words of two or more characters.
+CREATE OR REPLACE FUNCTION survey_free_points(p_text TEXT)
+RETURNS INT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE WHEN n >= 12 THEN 2 WHEN n >= 3 THEN 1 ELSE 0 END
+    FROM (SELECT count(DISTINCT w) AS n
+            FROM regexp_split_to_table(lower(COALESCE(p_text, '')), '[^[:alnum:]]+') AS w
+           WHERE length(w) >= 2) c;
+$$;
+
 CREATE OR REPLACE FUNCTION survey_score(p_quiz TEXT, p_answers JSONB)
 RETURNS INT
 LANGUAGE sql
 STABLE
 AS $$
-  SELECT COALESCE(SUM(k.points), 0)::INT
-    FROM survey_answer_key k
-   WHERE k.quiz = p_quiz
-     AND k.option = (p_answers -> k.q ->> 'choice');
+  SELECT (
+    COALESCE((SELECT SUM(k.points)
+                FROM survey_answer_key k
+               WHERE k.quiz = p_quiz
+                 AND k.option = (p_answers -> k.q ->> 'choice')), 0)
+    + COALESCE((SELECT SUM(survey_free_points(p_answers -> q.q ->> 'text'))
+                  FROM survey_questions q
+                 WHERE q.quiz = p_quiz AND q.free_text), 0)
+  )::INT;
 $$;
 
 CREATE OR REPLACE FUNCTION survey_tier(p_quiz TEXT, p_score INT)
@@ -298,7 +353,7 @@ DECLARE
   v_body TEXT := btrim(COALESCE(p->>'body', ''));
   v_id   UUID;
 BEGIN
-  IF v_tab NOT IN ('who','ai','influencers') THEN
+  IF v_tab NOT IN ('who','ai','influencers','lines','social') THEN
     RAISE EXCEPTION 'Unknown tab.' USING ERRCODE = 'P0001';
   END IF;
   IF v_body = '' THEN
@@ -335,6 +390,35 @@ END;
 $$;
 REVOKE ALL ON FUNCTION attach_rant_email(UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION attach_rant_email(UUID, TEXT) TO anon, authenticated;
+
+-- The thanks screen now takes an email and/or a phone number. attach_rant_email
+-- above stays for any page still cached from before.
+CREATE OR REPLACE FUNCTION attach_rant_contact(p_id UUID, p_email TEXT DEFAULT NULL, p_phone TEXT DEFAULT NULL)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := NULLIF(lower(btrim(COALESCE(p_email, ''))), '');
+  v_phone TEXT := NULLIF(btrim(COALESCE(p_phone, '')), '');
+BEGIN
+  IF v_email IS NULL AND v_phone IS NULL THEN
+    RAISE EXCEPTION 'Leave an email or a phone number.' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_email IS NOT NULL AND (v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' OR length(v_email) > 254) THEN
+    RAISE EXCEPTION 'Enter a real email address.' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_phone IS NOT NULL AND length(regexp_replace(v_phone, '[^0-9]', '', 'g')) < 7 THEN
+    RAISE EXCEPTION 'Enter a real phone number.' USING ERRCODE = 'P0001';
+  END IF;
+  -- Only the row just written from this device, only once, only for a day.
+  UPDATE rant_responses SET email = v_email, phone = left(v_phone, 40)
+   WHERE id = p_id AND email IS NULL AND phone IS NULL AND created_at > now() - INTERVAL '1 day';
+END;
+$$;
+REVOKE ALL ON FUNCTION attach_rant_contact(UUID, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION attach_rant_contact(UUID, TEXT, TEXT) TO anon, authenticated;
 
 DO $$
 BEGIN

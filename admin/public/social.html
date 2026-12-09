@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fuck social media · block.talk</title>
+<meta name="description" content="Fuck social media. Say your piece.">
+<meta property="og:title" content="Fuck social media">
+<meta property="og:description" content="Fuck social media. Say your piece.">
+<meta name="theme-color" content="#0F100E">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="site.css">
+</head>
+<body data-tab="social">
+<div class="top">
+  <a class="wordmark" href="/">block<i>.</i>talk</a>
+  <span class="count mono" id="count"></span>
+</div>
+<nav class="tabs">
+  <a href="/who">Who do you think you are?</a>
+  <a href="/lines">Stop waiting in lines</a>
+  <a href="/social" class="on">Fuck social media</a>
+</nav>
+<div class="bar" aria-hidden="true"><i id="bar" style="width:0"></i></div>
+
+<main id="app">
+  <section class="screen on" id="s-rant">
+    <h1>Fuck social media</h1>
+    <div class="rant">
+      <p>Community is overrated.</p>
+      <p>Why would I ask a local for a rec when I can scroll and watch 50 strangers who've been to New York once tell me where to get a mid slice of pizza for $8?</p>
+      <p>One of my favorite things to do is run into strangers taking selfies in the middle of the sidewalk. That's been really exciting lately. Please take up the entire sidewalk, please.</p>
+      <p>Oh yea for sure, stand in line for an hour for the 'vintage photobooth'. But make sure you take a photo of the photo of yourself and post it online.</p>
+      <p>Bummer another bodega is closing, but at least it's to open another Blank Street! WE NEEDED THAT.</p>
+      <p>And who needs a mom and pop shop anyway? BIG INDUSTRY IS WHERE ITS AT, im thinking more chain restaurants, more social media content, more coffee shops.</p>
+    </div>
+    <form id="rantform" novalidate>
+      <textarea id="take" rows="4" placeholder="Got something to say? If we like your take we might reach out."></textarea>
+      <div class="hp" aria-hidden="true"><label>Website<input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></label></div>
+      <div class="foot">
+        <a class="link" href="/">Take the quiz instead</a>
+        <button type="submit" class="btn" id="send" disabled>Send &rarr;</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="screen" id="s-thanks">
+    <div class="thanks">
+      <p class="eyebrow mono">Noted.</p>
+      <h2>Want to hear back?</h2>
+      <form id="mailform" novalidate>
+        <div class="field"><label for="email">Email</label><input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@somewhere.com"></div>
+        <div class="field"><label for="phone">Phone</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="if we like your take, we'll text."></div>
+        <p class="err mono" id="mailerr"></p>
+        <div class="foot end" style="margin-top:0;padding-top:16px"><button type="submit" class="btn" id="sendmail" disabled>Send &rarr;</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="screen" id="s-done">
+    <div class="thanks">
+      <p class="eyebrow mono">Got it.</p>
+      <h2>Think you're a New Yorker?</h2>
+      <p class="sub">We'll be in touch if your take was good.</p>
+    </div>
+    <div class="foot stack"><a class="btn big" href="/">Prove it</a></div>
+  </section>
+</main>
+<script src="rant.js"></script>
+</body>
+</html>

@@ -114,9 +114,10 @@ export interface SurveyQuestion { quiz: "regular" | "purist"; q: string; ord: nu
 export interface RantResponse {
   id: string;
   created_at: string;
-  tab: "who" | "ai" | "influencers";
+  tab: "who" | "ai" | "influencers" | "lines" | "social";
   body: string;
   email: string | null;
+  phone: string | null;
   contacted: boolean;
   user_agent: string | null;
 }

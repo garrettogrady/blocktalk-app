@@ -5,7 +5,7 @@ import { Download } from "lucide-react";
 import { setRantContacted } from "./actions";
 import type { RantResponse } from "@/lib/types";
 
-const TABS: Record<string, string> = { who: "Who do you think you are", ai: "AI this and AI that", influencers: "Fuck influencers" };
+const TABS: Record<string, string> = { who: "Who do you think you are", ai: "AI this and AI that", influencers: "Fuck influencers", lines: "Stop waiting in lines", social: "Fuck social media" };
 
 function csvCell(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -21,8 +21,8 @@ export default function RantTable({ rants }: { rants: RantResponse[] }) {
 
   const rows = useMemo(() => rants.filter((r) => {
     if (tab && r.tab !== tab) return false;
-    if (withEmail === "yes" && !r.email) return false;
-    if (withEmail === "no" && r.email) return false;
+    if (withEmail === "yes" && !r.email && !r.phone) return false;
+    if (withEmail === "no" && (r.email || r.phone)) return false;
     return true;
   }), [rants, tab, withEmail]);
 
@@ -39,9 +39,9 @@ export default function RantTable({ rants }: { rants: RantResponse[] }) {
   }
 
   function exportCsv() {
-    const header = ["created_at", "tab", "email", "contacted", "body", "user_agent", "id"];
+    const header = ["created_at", "tab", "email", "phone", "contacted", "body", "user_agent", "id"];
     const lines = [header.join(",")].concat(rants.map((r) =>
-      [r.created_at, r.tab, r.email, overrides[r.id] ?? r.contacted, r.body, r.user_agent, r.id].map(csvCell).join(",")));
+      [r.created_at, r.tab, r.email, r.phone, overrides[r.id] ?? r.contacted, r.body, r.user_agent, r.id].map(csvCell).join(",")));
     const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -59,7 +59,7 @@ export default function RantTable({ rants }: { rants: RantResponse[] }) {
           {Object.entries(TABS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <select value={withEmail} onChange={(e) => setWithEmail(e.target.value)} className="border border-gray-300 rounded-md px-2 py-1.5 text-sm bg-white">
-          <option value="">Email: any</option><option value="yes">Left an email</option><option value="no">No email</option>
+          <option value="">Contact: any</option><option value="yes">Left email or phone</option><option value="no">No contact</option>
         </select>
         <span className="text-sm text-gray-500">{rows.length} shown</span>
         <button onClick={exportCsv} className="ml-auto inline-flex items-center gap-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 bg-white hover:bg-gray-50">
@@ -78,6 +78,7 @@ export default function RantTable({ rants }: { rants: RantResponse[] }) {
                   <span>{new Date(r.created_at).toLocaleString("en-US")}</span>
                   <span className="uppercase">{TABS[r.tab] ?? r.tab}</span>
                   <span className={r.email ? "text-gray-900 font-semibold" : ""}>{r.email ?? "no email"}</span>
+                  <span className={r.phone ? "text-gray-900 font-semibold" : ""}>{r.phone ?? "no phone"}</span>
                   <button onClick={() => toggle(r)} disabled={busy === r.id}
                     className={`ml-auto rounded-md px-2.5 py-1 text-xs font-medium border font-sans ${isContacted ? "bg-green-50 border-green-300 text-green-800" : "bg-white border-gray-300 text-gray-600 hover:bg-gray-50"}`}>
                     {isContacted ? "Contacted" : "Mark contacted"}

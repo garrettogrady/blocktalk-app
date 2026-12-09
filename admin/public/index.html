@@ -18,43 +18,43 @@
 </div>
 <nav class="tabs">
   <a href="/who">Who do you think you are?</a>
-  <a href="/ai">AI this and AI that</a>
-  <a href="/influencers">Fuck influencers</a>
+  <a href="/lines">Stop waiting in lines</a>
+  <a href="/social">Fuck social media</a>
 </nav>
 <div class="bar" aria-hidden="true"><i id="bar"></i></div>
 
 <main id="app">
   <section class="screen on" id="s-intro">
     <p class="eyebrow mono">A test. Sort of.</p>
-    <h1>Think you're a New Yorker? <em>Prove it.</em></h1>
-    <div class="foot stack"><button class="btn" id="start">Start &rarr;</button><a class="btn alt" href="/purist">For the purists (this one is harder)</a></div>
+    <h1>Think you're a New Yorker?</h1>
+    <div class="foot stack"><button class="btn big" id="start">Prove it</button><a class="btn alt" href="/purist">For the purists (this one is harder)</a></div>
   </section>
 
   <section class="screen" id="s-q">
     <div class="q">
       <h2 id="q-title"></h2>
       <div class="opts" id="q-opts"></div>
+      <p class="promise" id="q-promise" hidden></p>
       <textarea id="q-text" rows="3" class="hide"></textarea>
+      <p class="react mono" id="q-react" hidden></p>
     </div>
-    <div class="foot">
-      <button class="back" id="back">&larr; Back</button>
+    <div class="foot end">
       <button class="btn" id="next" disabled>Next &rarr;</button>
     </div>
   </section>
 
   <section class="screen" id="s-capture">
     <form id="capture" novalidate>
-      <h2>Where do we send the results?</h2>
-      <p class="sub"><span class="wm">block<i>.</i>talk</span> opens in the Lower East Side first. You'll know when your neighborhood goes live.</p>
+      <h2>And you are?</h2>
       <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" required placeholder="you@somewhere.com"></div>
       <div class="field hoodfield"><label for="hood">Neighborhood</label>
         <input id="hood" name="neighborhood" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Start typing, then pick one" required>
         <ul class="hoodlist" id="hoodlist" hidden></ul></div>
-      <div class="field"><label for="phone">Phone <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="so we can text you. we barely will."></div>
+      <div class="field"><label for="phone">Phone <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="if we like your answers, we'll text."></div>
       <label class="check" id="smsrow" hidden><input type="checkbox" id="sms" name="sms"><span>Text me when it's live. Standard rates, no spam, we're not like that.</span></label>
       <div class="hp" aria-hidden="true"><label>Website<input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></label></div>
       <p class="err mono" id="err"></p>
-      <div class="foot"><button type="button" class="back" id="back2">&larr; Back</button><button type="submit" class="btn" id="submit" disabled>Get my verdict &rarr;</button></div>
+      <div class="foot end"><button type="submit" class="btn" id="submit" disabled>Get my verdict &rarr;</button></div>
     </form>
   </section>
 
@@ -65,7 +65,7 @@
       <p class="score mono" id="v-score"></p>
       <p class="flavor" id="v-flavor"></p>
     </div>
-    <p class="after"><b>We're reviewing your answers and might be in touch.</b> Your block isn't live yet. When it is, you'll be first to know.</p>
+    <p class="after"><b>We're reviewing your answers and might be in touch.</b></p>
     <div class="share"><button class="btn" id="share">Share with your friends &rarr;</button><p class="hint mono" id="sharehint"></p></div>
   </section>
 </main>

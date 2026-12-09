@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stop waiting in lines · block.talk</title>
+<meta name="description" content="Stop waiting in lines. Say your piece.">
+<meta property="og:title" content="Stop waiting in lines">
+<meta property="og:description" content="Stop waiting in lines. Say your piece.">
+<meta name="theme-color" content="#0F100E">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="site.css">
+</head>
+<body data-tab="lines">
+<div class="top">
+  <a class="wordmark" href="/">block<i>.</i>talk</a>
+  <span class="count mono" id="count"></span>
+</div>
+<nav class="tabs">
+  <a href="/who">Who do you think you are?</a>
+  <a href="/lines" class="on">Stop waiting in lines</a>
+  <a href="/social">Fuck social media</a>
+</nav>
+<div class="bar" aria-hidden="true"><i id="bar" style="width:0"></i></div>
+
+<main id="app">
+  <section class="screen on" id="s-rant">
+    <h1>Stop waiting in lines</h1>
+    <div class="rant">
+      <p>When was the last time someone who actually lives on the Lower East Side walked into Katz's Deli and got a sandwich?</p>
+      <p>I can't even walk into my local coffee shop anymore without standing in a 45-minute line for a matcha that takes five minutes to drink and 14$ to purchase.</p>
+      <p>Is standing in line hip now? Gross, do better everyone! Let's wake up sheeple, its NYC go out and do something please.</p>
+    </div>
+    <form id="rantform" novalidate>
+      <textarea id="take" rows="4" placeholder="Got something to say? If we like your take we might reach out."></textarea>
+      <div class="hp" aria-hidden="true"><label>Website<input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></label></div>
+      <div class="foot">
+        <a class="link" href="/">Take the quiz instead</a>
+        <button type="submit" class="btn" id="send" disabled>Send &rarr;</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="screen" id="s-thanks">
+    <div class="thanks">
+      <p class="eyebrow mono">Noted.</p>
+      <h2>Want to hear back?</h2>
+      <form id="mailform" novalidate>
+        <div class="field"><label for="email">Email</label><input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@somewhere.com"></div>
+        <div class="field"><label for="phone">Phone</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="if we like your take, we'll text."></div>
+        <p class="err mono" id="mailerr"></p>
+        <div class="foot end" style="margin-top:0;padding-top:16px"><button type="submit" class="btn" id="sendmail" disabled>Send &rarr;</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="screen" id="s-done">
+    <div class="thanks">
+      <p class="eyebrow mono">Got it.</p>
+      <h2>Think you're a New Yorker?</h2>
+      <p class="sub">We'll be in touch if your take was good.</p>
+    </div>
+    <div class="foot stack"><a class="btn big" href="/">Prove it</a></div>
+  </section>
+</main>
+<script src="rant.js"></script>
+</body>
+</html>

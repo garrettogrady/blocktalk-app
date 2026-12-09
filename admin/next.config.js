@@ -17,6 +17,8 @@ const nextConfig = {
       { source: "/p2", destination: "/?src=p2", permanent: false },
       { source: "/p3", destination: "/?src=p3", permanent: false },
       { source: "/prove", destination: "/", permanent: false },
+      { source: "/ai", destination: "/lines", permanent: false },
+      { source: "/influencers", destination: "/social", permanent: false },
     ];
   },
   async headers() {

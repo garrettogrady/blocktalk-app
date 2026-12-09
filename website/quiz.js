@@ -7,44 +7,96 @@
   var ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN4d2hsZGJqaXp6ZWVzZXhzdXJoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE2NTQzOTEsImV4cCI6MjA5NzIzMDM5MX0.gNrKElxIqDFQGE1_NIH2YJb5xtZaPebDJHXFoCk-jt4";
 
   var BANK = {
-    city:      { title:"When you say “the city,” you mean:",
+    city:      { title:"When you say “the city,” what do you mean?",
                  opts:[["The five boroughs",2],["Manhattan",2],["Manhattan, Brooklyn, and the parts of Queens I can reach without a transfer",1],["The five boroughs plus Long Island",0],["Other",1]],
-                 textOn:"Other", placeholder:"go on…" },
+                 textOn:"Other" },
     geo:       { title:"Does the answer to the previous question change depending on where you are geographically located at the time of answering?",
-                 opts:[["No. The city is the city.",1],["Yes. Let me explain.",2]], textOn:"Yes. Let me explain.", placeholder:"explain yourself" },
-    metrocard: { title:"A green MetroCard means:",
-                 opts:[["Reduced fare for seniors",0],["The MTA's charitable giving program",0],["You are in high school",2],["Limited collector's edition",0]] },
-    wsp:       { title:"Washington Square Park is:",
-                 opts:[["NYU's campus",0],["Commissioned by Robert Moses as part of his 1939 open space program",0],["A gift from the French to the Duke of York",0],["A former potter's field with roughly 20,000 New Yorkers still buried under it",2]] },
-    tokens:    { title:"Before the MetroCard, you paid for the subway with:",
-                 opts:[["Dollar bills",0],["Quarters",0],["Tokens",2],["Paper tickets from the kiosk",0]] },
+                 opts:[["No. The city is the city.",1],["Yes. Let me explain.",2]], textOn:"Yes. Let me explain.", promise:"Let's talk about it." },
     brick:     { title:"What does “it's brick outside” mean?",
-                 opts:[["It's snowing very heavily",0],["There is construction on the street",0],["It's cold outside",2]] },
+                 opts:[["It's snowing very heavily",0],["It's cold outside",2],["There is construction on the street",0]] },
+    sidewalk:  { title:"Someone stops in the middle of the sidewalk to look at their phone. What do you do?",
+                 opts:[["Politely walk around them.",1],["Audibly sigh.",1],["Say “I'm fucking walking here.”",2],["Walk directly into them. This is their lesson.",2]] },
+    metrocard: { title:"A green MetroCard means:",
+                 opts:[["Reduced fare for seniors",0],["The MTA's charitable giving program",0],["Limited collector's edition",0],["You are in high school",2]] },
+    houston:   { title:"You're meeting someone on the corner of Houston and Ludlow. How do you pronounce Houston?",
+                 opts:[["HOW-ston",2],["HYOO-ston",0],["Like the city in Texas",0],["I avoid saying it",1]] },
+    line:      { title:"You see a line outside a restaurant. What's your first thought?",
+                 opts:[["It must be good.",0],["I'll come back tomorrow.",1],["What the fuck is this TikTok fuckboy shit now?",2],["Is that good?",0]] },
+    tokens:    { title:"Before the MetroCard, you paid for the subway with:",
+                 opts:[["Tokens",2],["Quarters",0],["Dollar bills",0],["Paper tickets from the kiosk",0]] },
     shsat:     { title:"What is the SHSAT?",
-                 opts:[["An STD",0],["South of Houston Street after Thompson",0],["A test",2],["Who cares",1]] },
-    katz:      { title:"Price of a pastrami sandwich from Katz's in 2005:",
-                 opts:[["$9.75",0],["$12.95",0],["$17.50",0]] },
+                 opts:[["An STD",0],["A test",2],["South of Houston Street after Thompson",0],["Who cares",1]] },
+    wsp:       { title:"Washington Square Park is:",
+                 opts:[["NYU's campus",0],["A gift from the French to the Duke of York",0],["A former potter's field with roughly 20,000 New Yorkers still buried under it",2],["Commissioned by Robert Moses as part of his 1939 open space program",0]] },
     dimes:     { title:"What is Dimes Square?",
                  opts:[["A place for all the delusional people in the city to congregate",1],["It doesn't exist",1],["A place where people go out, but if you're employed they won't let you into the bars",1],["Other",1]],
-                 textOn:"Other", placeholder:"go on…" },
-    hood_change:{ title:"If you could change anything about this neighborhood, what would it be?", opts:[], freeOnly:true, placeholder:"optional" },
-    nj:        { title:"New Jersey.", opts:[], freeOnly:true, placeholder:"optional" }
+                 textOn:"Other" },
+    showtime:  { title:"“Showtime!” on the train means:",
+                 opts:[["A dance performance",2],["You're about to see a magic trick",0],["Live music",0],["Time to switch cars",1]] },
+    which_line:{ title:"Which restaurant has a line outside it that you genuinely don't understand?",
+                 opts:[["Scarr's Pizza",1],["Clinton St. Baking Company",1],["Golden Diner",1],["Katz's Delicatessen",1],["All of the above. It's fucking food.",2],["Other",1]],
+                 textOn:"Other" },
+    far:       { title:"How far away does a friend have to live before it's considered a long-distance relationship?",
+                 opts:[["Another borough",2],["More than one subway transfer",2],["Above 51st Street",1],["New Jersey",0]] },
+    bring_back:{ title:"If you could bring back one Lower East Side institution, what would it be?",
+                 opts:[["Max Fish (the original)",1],["The Pink Pony",1],["The original Essex Market",1],["Streit's Matzo Factory",1],["Other",1]],
+                 textOn:"Other" },
+    ban:       { title:"You have the power to ban one thing from your neighborhood. What is it?", opts:[], freeOnly:true,
+                 promise:"We will read this. Good answers, we might reach out.",
+                 react:["go on…","now we're talking","okay, you live here"] },
+    nj:        { title:"New Jersey.", opts:[], freeOnly:true,
+                 promise:"",
+                 react:["and?","there it is","facts"] }
   };
+  // Written answers. A free-text question scores on how much was actually
+  // said: FREE_MIN distinct words is 1 point, FREE_FULL is 2 (the server does
+  // the same count). The line under the box moves through three stages at the
+  // same thresholds; the points themselves are never shown.
+  var FREE_MIN = 3, FREE_FULL = 12;
+  var REACT_POOL = [
+    ["keep going","okay, okay","you've thought about this"],
+    ["that's it?","getting warmer","so true"],
+    ["and?","now we're talking","now that's a take"],
+    ["go on…","there it is","don't stop now"]
+  ];
+  function wordCount(t){
+    var m = String(t || "").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [], seen = {}, n = 0;
+    m.forEach(function(w){ if (!seen[w]) { seen[w] = 1; n++; } });
+    return n;
+  }
+  function freePoints(t){ var n = wordCount(t); return n >= FREE_FULL ? 2 : n >= FREE_MIN ? 1 : 0; }
+  // max and bands are points; the page shows a percentage. Bands are the
+  // first whole point at or above 85% / 60% / 35%.
   var QUIZZES = {
-    regular: { keys:["city","geo","metrocard","tokens","brick","dimes","hood_change","nj"], max:11, bands:[10,7,4] },
-    purist:  { keys:["city","geo","metrocard","wsp","tokens","brick","shsat","katz","dimes","hood_change","nj"], max:17, bands:[15,10,6] }
+    regular: { keys:["city","brick","sidewalk","metrocard","houston","line","ban","nj"], max:16, bands:[14,10,6] },
+    purist:  { keys:["city","geo","metrocard","tokens","shsat","wsp","dimes","showtime","which_line","far","bring_back","nj"], max:22, bands:[19,14,8] }
   };
   var FLAVOR = {
-    "CITY SLICKER":"Okay, you actually might be native. Check your texts.",
+    "CITY SLICKER":"Okay, you actually might be native. We might hit you up.",
     "BLOCKTALKER":"Cheers, it's not your first day on earth. You do seem to know the city.",
     "TRANSPLANT":"No way, you moved here? Damn, that's crazy.",
     "TOURIST":"Welcome to the city, asshole. Don't walk so slowly, and if you're in a group, don't take up the whole sidewalk."
+  };
+  var SHARE = {
+    "CITY SLICKER":"City Slicker. Might actually be native. Your turn.",
+    "BLOCKTALKER":"Certified Blocktalker. Not my first day here. You?",
+    "TRANSPLANT":"Guess I'm a transplant. You try.",
+    "TOURIST":"Apparently I'm a tourist. Do better."
   };
   var TIER_CLASS = { "CITY SLICKER":"t-cs", "BLOCKTALKER":"t-bt", "TRANSPLANT":"t-tr", "TOURIST":"t-to" };
 
   var quizName = document.body.getAttribute("data-quiz") === "purist" ? "purist" : "regular";
   var quiz = QUIZZES[quizName];
-  var Q = quiz.keys.map(function(k){ var q = Object.assign({ key:k }, BANK[k]); return q; });
+  var boxes = 0;
+  var Q = quiz.keys.map(function(k){
+    var q = Object.assign({ key:k }, BANK[k]);
+    if (q.freeOnly || q.textOn) {
+      if (q.promise === undefined) q.promise = "Explain yourself.";
+      if (!q.react) q.react = REACT_POOL[boxes % REACT_POOL.length];
+      boxes++;
+    }
+    return q;
+  });
   var N = Q.length;
 
   var src = (new URLSearchParams(location.search).get("src") || "direct").toLowerCase();
@@ -63,7 +115,7 @@
   }
   function progress(step){ // 0 intro, 1..N questions, N+1 capture, N+2 verdict
     $("bar").style.width = Math.round(step / (N + 2) * 100) + "%";
-    $("count").textContent = step >= 1 && step <= N ? (step + " / " + N) : (step === N + 1 ? "ALMOST" : "");
+    $("count").textContent = step >= 1 && step <= N ? (step + "/" + N) : (step === N + 1 ? "ALMOST" : "");
   }
 
   function rpc(name, body){
@@ -100,10 +152,20 @@
     });
     var t = $("q-text");
     t.value = a.text || "";
-    t.placeholder = q.placeholder || "";
+    t.placeholder = "type rant here";
     var wantText = q.freeOnly || (q.textOn && a.choice === q.textOn);
     t.className = wantText ? "on" : "hide";
-    t.oninput = function(){ answers[q.key] = { choice:(answers[q.key]||{}).choice || null, text:t.value }; };
+    $("q-promise").textContent = q.promise || "";
+    $("q-promise").hidden = !wantText || !q.promise;
+    $("q-react").hidden = !wantText;
+    function react(){
+      var el = $("q-react"), v = t.value.trim(), n = wordCount(v);
+      var stage = n >= FREE_FULL ? 2 : n >= FREE_MIN ? 1 : 0;
+      el.textContent = v && q.react ? q.react[stage] : "";
+      el.className = "react mono s" + stage;
+    }
+    react();
+    t.oninput = function(){ answers[q.key] = { choice:(answers[q.key]||{}).choice || null, text:t.value }; react(); };
     $("next").disabled = !(q.freeOnly || a.choice);
     $("next").innerHTML = (i === N - 1) ? "Finish &rarr;" : "Next &rarr;";
     progress(i + 1);
@@ -114,8 +176,6 @@
     if (i < N - 1) { i++; renderQ(); }
     else { show("s-capture"); progress(N + 1); validate(); }
   };
-  $("back").onclick = function(){ if (i === 0) { show("s-intro"); progress(0); } else { i--; renderQ(); } };
-  $("back2").onclick = function(){ i = N - 1; renderQ(); show("s-q"); };
 
   var emailOk = function(v){ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim()); };
   // Neighborhood: the app's full list (neighborhoods.js), searched as you type.
@@ -155,7 +215,9 @@
 
   function localScore(){
     var s = 0;
-    Q.forEach(function(q){ var a = answers[q.key] || {}; if (!a.choice) return;
+    Q.forEach(function(q){ var a = answers[q.key] || {};
+      if (q.freeOnly) { s += freePoints(a.text); return; }
+      if (!a.choice) return;
       q.opts.forEach(function(o){ if (o[0] === a.choice) s += o[1]; }); });
     return s;
   }
@@ -174,7 +236,7 @@
     tier = tier || localTier(score);
     document.querySelector(".card").className = "card " + TIER_CLASS[tier];
     $("v-tier").textContent = tier;
-    $("v-score").textContent = score + " / " + max;
+    $("v-score").textContent = Math.round(score / (max || quiz.max) * 100) + "%";
     $("v-flavor").textContent = FLAVOR[tier];
     lastVerdict = tier;
     show("s-verdict"); progress(N + 2); fitTier();
@@ -184,7 +246,7 @@
   var lastVerdict = null;
   $("share").onclick = function(){
     var url = "https://blocktalk.nyc/";
-    var text = (lastVerdict ? "I got " + lastVerdict + ". " : "") + "Think you're a New Yorker? Prove it.";
+    var text = SHARE[lastVerdict] || "Think you're a New Yorker? Prove it.";
     var hint = $("sharehint");
     if (navigator.share) {
       navigator.share({ title: "Think you're a New Yorker? Prove it.", text: text, url: url }).catch(function(){});

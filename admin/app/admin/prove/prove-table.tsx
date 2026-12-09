@@ -6,7 +6,7 @@ import { setContacted } from "./actions";
 import type { SurveyResponse, SurveyQuestion } from "@/lib/types";
 
 const TIERS = ["CITY SLICKER", "BLOCKTALKER", "TRANSPLANT", "TOURIST"];
-const MAX: Record<string, number> = { regular: 11, purist: 17 };
+const MAX: Record<string, number> = { regular: 16, purist: 22 };
 
 function csvCell(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -140,7 +140,7 @@ export default function ProveTable({ responses, questions }: { responses: Survey
                     <td className="px-3 py-3 font-medium">{r.email}</td>
                     <td className="px-3 py-3 text-gray-600 whitespace-nowrap">{r.phone ? `${r.phone}${r.sms_consent ? " (sms ok)" : ""}` : "none"}</td>
                     <td className="px-3 py-3 text-gray-600 whitespace-nowrap">{r.neighborhood}</td>
-                    <td className="px-3 py-3 font-mono">{r.score}/{MAX[r.quiz] ?? "?"}</td>
+                    <td className="px-3 py-3 font-mono">{r.score}/{MAX[r.quiz] ?? "?"}{MAX[r.quiz] ? ` (${Math.round((r.score / MAX[r.quiz]) * 100)}%)` : ""}</td>
                     <td className="px-3 py-3"><span className={`inline-block rounded px-2 py-0.5 text-xs font-semibold ${tierClass(r.tier)}`}>{r.tier}</span></td>
                     <td className="px-3 py-3 font-mono text-xs text-gray-500">{r.src}</td>
                     <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
