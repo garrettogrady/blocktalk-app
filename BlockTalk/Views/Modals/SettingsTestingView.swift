@@ -11,16 +11,8 @@ struct SettingsTestingView: View {
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
     @State private var deleteError: String?
-    @AppStorage("map.drawAllOutlines") private var drawAllOutlines = false
-
     var body: some View {
         List {
-            Section {
-                Toggle("Map: draw every outline (old way)", isOn: $drawAllOutlines)
-            } footer: {
-                Text("Off draws only the neighborhoods on screen. On draws all 267 at all times, as before, to compare.")
-            }
-
             Section {
                 Button {
                     showDeleteConfirm = true
