@@ -10,6 +10,21 @@ final class PostDetailViewModel {
     var replyError: String?
     var replyText = ""
     var replyingTo: (id: UUID, username: String)?
+
+    /// The wording of the comment being answered, quoted above the reply box so
+    /// a wrong target is obvious before sending. Nil when replying to the post.
+    var replyingToText: String? {
+        guard let id = replyingTo?.id else { return nil }
+        return Self.findReply(id: id, in: replies)?.text
+    }
+
+    static func findReply(id: UUID, in nodes: [Reply]) -> Reply? {
+        for node in nodes {
+            if node.id == id { return node }
+            if let kids = node.children, let hit = findReply(id: id, in: kids) { return hit }
+        }
+        return nil
+    }
     var onReplyCreated: ((UUID, UUID) -> Void)?
 
     var replyHasHate: Bool {

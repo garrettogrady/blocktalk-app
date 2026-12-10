@@ -64,7 +64,8 @@ struct PinDetailView: View {
                                 onVote: { replyId, direction in
                                     guard let userId = appState.currentUser?.id else { return }
                                     viewModel.voteOnReply(replyId: replyId, userId: userId, direction: direction)
-                                }
+                                },
+                                highlightedReplyId: viewModel.replyingTo?.id
                             )
                         }
                     }
@@ -169,25 +170,12 @@ struct PinDetailView: View {
         VStack(spacing: BTSpacing.xs) {
             Divider().background(Color.btLine)
 
+            // The comment being answered, quoted, so a wrong target is obvious
+            // before sending. The X drops back to replying to the post.
             if let replyingTo = viewModel.replyingTo {
-                HStack(spacing: BTSpacing.sm) {
-                    Text("Replying to")
-                        .font(BTFont.body(size: 12))
-                        .foregroundStyle(Color.btText3)
-                    Text("@\(replyingTo.username)")
-                        .font(BTFont.bodySemibold(size: 12))
-                        .foregroundStyle(Color.btLime)
-                    Spacer()
-                    Button {
-                        viewModel.replyingTo = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.btText3)
-                    }
+                ReplyTargetQuote(username: replyingTo.username, text: viewModel.replyingToText) {
+                    viewModel.replyingTo = nil
                 }
-                .padding(.horizontal, BTSpacing.lg)
-                .padding(.top, BTSpacing.sm)
             }
 
             // Hate-speech warning
@@ -218,7 +206,7 @@ struct PinDetailView: View {
 
             // Input pill — mirrors the feed compose bar, inline-editable.
             HStack(spacing: BTSpacing.md) {
-                TextField("Reply on this corner…", text: $viewModel.replyText, axis: .vertical)
+                TextField(replyPlaceholder, text: $viewModel.replyText, axis: .vertical)
                     .font(BTFont.body(size: 15))
                     .foregroundStyle(viewModel.replyHasHate ? Color.btPink : Color.btText)
                     .lineLimit(1...5)
@@ -249,6 +237,14 @@ struct PinDetailView: View {
         .background {
             Color.btBg.ignoresSafeArea(.container, edges: .bottom)
         }
+    }
+
+    /// Says who the reply goes to: the comment picked with Reply, otherwise the
+    /// post itself (not the last comment in the thread).
+    private var replyPlaceholder: String {
+        if let target = viewModel.replyingTo { return "Reply to @\(target.username)…" }
+        if let author = post.author?.username { return "Reply to @\(author)'s post…" }
+        return "Reply on this corner…"
     }
 
     private var canSendReply: Bool {

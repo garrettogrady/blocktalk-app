@@ -110,4 +110,62 @@ final class PostDetailViewModelTests: XCTestCase {
         vm.replyText = ""
         XCTAssertFalse(vm.replyHasHate)
     }
+
+    // MARK: - reply target quote
+
+    func testReplyingToTextFindsNestedComment() {
+        let vm = PostDetailViewModel()
+        let childId = UUID()
+        let child = TestFixtures.makeReply(id: childId, text: "Tell me more Mr Tofu", depth: 1)
+        vm.replies = [TestFixtures.makeReply(text: "It's a front", children: [child])]
+
+        XCTAssertNil(vm.replyingToText, "No comment picked: replying to the post")
+
+        vm.replyingTo = (id: childId, username: "astoriamerchant")
+        XCTAssertEqual(vm.replyingToText, "Tell me more Mr Tofu")
+
+        vm.replyingTo = (id: UUID(), username: "ghost")
+        XCTAssertNil(vm.replyingToText, "Unknown comment: name only, no quote")
+    }
+}
+
+// MARK: - Discover randomizer
+
+final class DiscoverRandomizerTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func place(_ name: String, daysAgo: Double) -> ActiveNeighborhood {
+        ActiveNeighborhood(
+            id: UUID(), name: name, borough: "Queens", latestText: "hi",
+            latestAt: now.addingTimeInterval(-daysAgo * 86_400), latestAuthorId: UUID())
+    }
+
+    func testKeepsOnlyTheLastTwoWeeksWhenEnoughAreActive() {
+        let all = [place("A", daysAgo: 1), place("B", daysAgo: 5), place("C", daysAgo: 13),
+                   place("D", daysAgo: 20), place("E", daysAgo: 90)]
+        let pool = DiscoverViewModel.recentlyActive(all, now: now)
+        XCTAssertEqual(pool.map(\.name), ["A", "B", "C"])
+    }
+
+    func testWidensToThirtyDaysWhenTwoWeeksIsTooThin() {
+        let all = [place("A", daysAgo: 1), place("B", daysAgo: 20), place("C", daysAgo: 29),
+                   place("D", daysAgo: 90)]
+        let pool = DiscoverViewModel.recentlyActive(all, now: now)
+        XCTAssertEqual(pool.map(\.name), ["A", "B", "C"])
+    }
+
+    func testFallsBackToEveryNeighborhoodWithPostsWhenTheCityIsQuiet() {
+        let all = [place("A", daysAgo: 1), place("B", daysAgo: 60), place("C", daysAgo: 200)]
+        XCTAssertEqual(DiscoverViewModel.recentlyActive(all, now: now).count, 3)
+        XCTAssertTrue(DiscoverViewModel.recentlyActive([], now: now).isEmpty)
+    }
+
+    func testRollNeverRepeatsTheCurrentPickWhenThereIsAChoice() {
+        let a = place("A", daysAgo: 1), b = place("B", daysAgo: 2)
+        for _ in 0..<20 {
+            XCTAssertEqual(DiscoverViewModel.nextPick(from: [a, b], excluding: a), b)
+        }
+        XCTAssertEqual(DiscoverViewModel.nextPick(from: [a], excluding: a), a)
+        XCTAssertNil(DiscoverViewModel.nextPick(from: [], excluding: nil))
+    }
 }

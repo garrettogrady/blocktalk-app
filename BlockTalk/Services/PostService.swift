@@ -31,27 +31,40 @@ struct PostService {
         return try await query.range(from: offset, to: offset + pageSize - 1).execute().value
     }
 
-    /// Neighborhoods that have at least one live post — the pool the Discover
-    /// "Random Neighborhoods" section samples from (so we never send someone into
-    /// an empty feed). Deduped client-side from a capped recent-posts fetch; at
-    /// scale this should become an RPC (`SELECT DISTINCT … ORDER BY random()`).
-    func neighborhoodsWithPosts(sampleCap: Int = 400) async throws -> [(id: UUID, name: String, borough: String)] {
+    /// Neighborhoods with live posts, newest activity first: the pool the
+    /// Discover randomizer draws from, each with its latest post (shown as the
+    /// one line on the card). Deduped client-side from a capped recent-posts
+    /// fetch, so a neighborhood only appears if it posted within the newest
+    /// `sampleCap` posts city-wide. At scale this should become an RPC.
+    func neighborhoodActivity(sampleCap: Int = 400) async throws -> [ActiveNeighborhood] {
         struct Row: Decodable {
+            let text: String
+            let createdAt: Date?
+            let userId: UUID
             let neighborhood: Nb?
             struct Nb: Decodable { let id: UUID; let name: String; let borough: String }
+            enum CodingKeys: String, CodingKey {
+                case text, neighborhood
+                case createdAt = "created_at"
+                case userId = "user_id"
+            }
         }
         let rows: [Row] = try await supabase.from("posts")
-            .select("neighborhood:neighborhoods!inner(id, name, borough)")
+            .select("text, created_at, user_id, neighborhood:neighborhoods!inner(id, name, borough)")
             .eq("status", value: "live")
             .order("created_at", ascending: false)
             .limit(sampleCap)
             .execute()
             .value
-        var seen = Set<String>()
-        var out: [(id: UUID, name: String, borough: String)] = []
+        // Rows arrive newest first, so the first one seen per neighborhood is
+        // its latest post.
+        var seen = Set<UUID>()
+        var out: [ActiveNeighborhood] = []
         for r in rows {
-            guard let nb = r.neighborhood, seen.insert(nb.name).inserted else { continue }
-            out.append((id: nb.id, name: nb.name, borough: nb.borough))
+            guard let nb = r.neighborhood, seen.insert(nb.id).inserted else { continue }
+            out.append(ActiveNeighborhood(
+                id: nb.id, name: nb.name, borough: nb.borough,
+                latestText: r.text, latestAt: r.createdAt, latestAuthorId: r.userId))
         }
         return out
     }

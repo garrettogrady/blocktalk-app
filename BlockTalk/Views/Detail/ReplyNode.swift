@@ -4,6 +4,9 @@ struct ReplyNode: View {
     let reply: Reply
     var onReplyTap: ((_ replyId: UUID, _ username: String) -> Void)?
     var onVote: ((_ replyId: UUID, _ direction: Int) -> Void)?
+    /// The reply currently being answered in the reply box. That row is tinted
+    /// so it is clear which comment the reply will land under.
+    var highlightedReplyId: UUID?
 
     @Environment(AppState.self) private var appState
     @Environment(ContentEditStore.self) private var edits
@@ -32,6 +35,9 @@ struct ReplyNode: View {
         }
         return embedded.map(Authority.level(for:))
     }
+
+    /// This is the comment the reply box is currently answering.
+    private var isReplyTarget: Bool { highlightedReplyId == reply.id }
 
     // Visual indent cap (Reddit-mobile style): stop indenting past this depth so
     // deep threads don't run off the right edge — but replies are never blocked,
@@ -199,6 +205,12 @@ struct ReplyNode: View {
                     }
                 }
                 .padding(BTSpacing.lg)
+                .background(isReplyTarget ? Color.btLime.opacity(0.08) : Color.clear)
+                .overlay(alignment: .leading) {
+                    if isReplyTarget {
+                        Rectangle().fill(Color.btLime).frame(width: 3)
+                    }
+                }
                 }
             }
             .sheet(isPresented: $showReport) {
@@ -252,7 +264,8 @@ struct ReplyNode: View {
                     ReplyNode(
                         reply: child,
                         onReplyTap: onReplyTap,
-                        onVote: onVote
+                        onVote: onVote,
+                        highlightedReplyId: highlightedReplyId
                     )
                 }
             }
@@ -354,5 +367,59 @@ struct ReplyNode: View {
         }
         .environment(AppState())
         .environment(ContentEditStore())
+    }
+}
+
+// MARK: - Reply target quote
+
+/// Shown above the reply box while answering a specific comment: who it is and
+/// what they said, so it is clear which comment the reply lands under. The X
+/// drops back to replying to the post.
+struct ReplyTargetQuote: View {
+    let username: String
+    /// The comment's wording. Nil if it can't be found (then only the name shows).
+    let text: String?
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: BTSpacing.sm) {
+            Rectangle()
+                .fill(Color.btLime)
+                .frame(width: 2)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: BTSpacing.xs) {
+                    Text("Replying to")
+                        .font(BTFont.body(size: 12))
+                        .foregroundStyle(Color.btText3)
+                    Text("@\(username)")
+                        .font(BTFont.bodySemibold(size: 12))
+                        .foregroundStyle(Color.btLime)
+                        .lineLimit(1)
+                }
+                if let text, !text.isEmpty {
+                    Text(text)
+                        .font(BTFont.body(size: 13))
+                        .foregroundStyle(Color.btText2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+
+            Spacer(minLength: BTSpacing.sm)
+
+            Button(action: onCancel) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.btText3)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop replying to this comment")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, BTSpacing.lg)
+        .padding(.top, BTSpacing.sm)
     }
 }

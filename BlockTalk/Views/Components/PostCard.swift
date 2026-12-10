@@ -32,6 +32,8 @@ struct PostCard: View {
     @State private var showHistory = false
     @State private var showAppeal = false
     @State private var showPushAsk = false
+    /// The photo opened full screen, if any.
+    @State private var viewingPhoto: ViewedPhoto?
     @State private var showSettingsAlert = false
     @State private var toastMessage = ""
     @State private var toastIcon = "bell.fill"
@@ -199,6 +201,9 @@ struct PostCard: View {
                 cardContent
             }
         }
+        .fullScreenCover(item: $viewingPhoto) { photo in
+            PhotoViewer(url: photo.url)
+        }
         .sheet(isPresented: $showAppeal) {
             AppealView(postId: post.id, removedPostText: post.text,
                        violationReason: post.moderationReason ?? "a guideline violation",
@@ -273,6 +278,16 @@ struct PostCard: View {
                         }
                         .overlay(alignment: .bottomLeading) { photoPinChip }
                         .cornerRadius(BTRadius.md)
+                        // Tap opens the photo full screen for zooming. Not in the
+                        // compose preview or on a post still being sent.
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if !isPreview && !pending, let url = URL(string: imageUrl) {
+                                viewingPhoto = ViewedPhoto(url: url)
+                            }
+                        }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Opens the photo full screen")
                 } placeholder: {
                     RoundedRectangle(cornerRadius: BTRadius.md)
                         .fill(Color.btSurface2)

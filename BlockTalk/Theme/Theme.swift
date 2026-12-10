@@ -141,10 +141,16 @@ struct BTIconLabel: View {
     let title: String
     var iconSize: CGFloat = 16
     var spacing: CGFloat = 6
+    /// Tints the icon alone. Nil keeps it the same color as the title.
+    var iconColor: Color? = nil
 
     var body: some View {
         HStack(spacing: spacing) {
-            BTIconView(icon: icon, size: iconSize)
+            if let iconColor {
+                BTIconView(icon: icon, size: iconSize).foregroundStyle(iconColor)
+            } else {
+                BTIconView(icon: icon, size: iconSize)
+            }
             Text(title)
         }
     }

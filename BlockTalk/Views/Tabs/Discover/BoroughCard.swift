@@ -26,7 +26,8 @@ struct BoroughCard: View {
             }
         }
         .padding(BTSpacing.lg)
-        .frame(width: 240, alignment: .leading)
+        // Narrower now that a card holds one post: more boroughs fit on screen.
+        .frame(width: 200, alignment: .leading)
         .background(Color.btSurface)
         .cornerRadius(BTRadius.lg)
         .overlay(
@@ -40,7 +41,7 @@ struct BoroughCard: View {
             Text(post.text)
                 .font(BTFont.body(size: 12))
                 .foregroundStyle(Color.btText)
-                .lineLimit(3)
+                .lineLimit(2, reservesSpace: true)   // equal card heights
                 .lineSpacing(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 

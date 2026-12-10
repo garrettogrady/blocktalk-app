@@ -59,7 +59,7 @@ struct DiscoverView: View {
                             .padding(.top, BTSpacing.xxxl)
                     } else if viewModel.error != nil && viewModel.trendingPosts.isEmpty {
                         LoadErrorView { Task { await viewModel.load() } }
-                    } else if viewModel.trendingPosts.isEmpty && viewModel.boroughCards.isEmpty && viewModel.neighborhoods.isEmpty {
+                    } else if viewModel.trendingPosts.isEmpty && viewModel.boroughCards.isEmpty && viewModel.activePool.isEmpty {
                         // Nothing anywhere yet — a proper empty state beats three bare
                         // section headers with nothing under them.
                         VStack(spacing: BTSpacing.md) {
@@ -80,7 +80,7 @@ struct DiscoverView: View {
                     // (the paginated feed below grows downward and would otherwise
                     // bury these). [Reorder: git revert this commit for the old order.]
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
-                        BTIconLabel(icon: .map, title: "Top by Borough", iconSize: 17, spacing: 7)
+                        BTIconLabel(icon: .map, title: "Top by Borough", iconSize: 17, spacing: 7, iconColor: .btLime)
                             .font(BTFont.bodyBold(size: 16))
                             .foregroundStyle(Color.btText)
                             .padding(.horizontal, BTSpacing.lg)
@@ -95,15 +95,16 @@ struct DiscoverView: View {
                         }
                     }
 
-                    // Random neighborhoods list
-                    VStack(alignment: .leading, spacing: BTSpacing.md) {
-                        BTIconLabel(icon: .dice, title: "Random Neighborhoods", iconSize: 17, spacing: 7)
-                            .font(BTFont.bodyBold(size: 16))
-                            .foregroundStyle(Color.btText)
-                            .padding(.horizontal, BTSpacing.lg)
+                    // One recently active neighborhood, with a dice button that
+                    // rolls another. Hidden when nowhere has posts yet.
+                    if let featured = viewModel.featured {
+                        VStack(alignment: .leading, spacing: BTSpacing.md) {
+                            BTIconLabel(icon: .dice, title: "Somewhere else", iconSize: 17, spacing: 7, iconColor: .btLime)
+                                .font(BTFont.bodyBold(size: 16))
+                                .foregroundStyle(Color.btText)
+                                .padding(.horizontal, BTSpacing.lg)
 
-                        ForEach(viewModel.neighborhoods) { n in
-                            neighborhoodRow(n)
+                            somewhereElseCard(featured)
                                 .padding(.horizontal, BTSpacing.lg)
                         }
                     }
@@ -112,7 +113,7 @@ struct DiscoverView: View {
                     // bottom of the page instead of pushing the sections above away.
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
                         HStack {
-                            BTIconLabel(icon: .flame, title: "All of NYC", iconSize: 17, spacing: 7)
+                            BTIconLabel(icon: .flame, title: "All of NYC", iconSize: 17, spacing: 7, iconColor: .btLime)
                                 .font(BTFont.bodyBold(size: 16))
                                 .foregroundStyle(Color.btText)
                             Spacer()
@@ -222,38 +223,74 @@ struct DiscoverView: View {
         }
     }
 
-    private func neighborhoodRow(_ n: DiscoverNeighborhood) -> some View {
-        Button {
-            openNeighborhoodFeed(n)
-        } label: {
-            HStack(spacing: BTSpacing.md) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(n.name)
-                        .font(BTFont.bodySemibold(size: 15))
-                        .foregroundStyle(Color.btText)
-                    Text(n.borough.uppercased())
+    /// The randomizer card: where it is, how many are talking, one line from
+    /// there. Tapping the card opens that feed; the dice rolls another.
+    private func somewhereElseCard(_ n: ActiveNeighborhood) -> some View {
+        HStack(spacing: BTSpacing.md) {
+            Button {
+                openNeighborhoodFeed(n)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(cardEyebrow(n))
                         .font(BTFont.monoBold(size: 9))
                         .tracking(0.5)
                         .foregroundStyle(Color.btText3)
+                    Text(n.name)
+                        .font(BTFont.bodySemibold(size: 15))
+                        .foregroundStyle(Color.btText)
+                        .lineLimit(1)
+                    // Don't quote someone the reader has blocked.
+                    if !blockStore.isBlocked(n.latestAuthorId) {
+                        Text("\u{201C}\(n.latestText)\u{201D}")
+                            .font(BTFont.body(size: 12))
+                            .foregroundStyle(Color.btText2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
-                Spacer()
-                Text("EXPLORE →")
-                    .font(BTFont.bodySemibold(size: 12))
-                    .foregroundStyle(Color.btLime)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(BTSpacing.md)
-            .background(Color.btSurface)
-            .cornerRadius(BTRadius.md)
-            .overlay(
-                RoundedRectangle(cornerRadius: BTRadius.md)
-                    .stroke(Color.btLine, lineWidth: 1)
-            )
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens this neighborhood's feed")
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { viewModel.roll() }
+            } label: {
+                BTIconView(icon: .dice, size: 20)
+                    .foregroundStyle(Color.btLime)
+                    .frame(width: 44, height: 44)
+                    .background(Color.btLime.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: BTRadius.md)
+                            .stroke(Color.btLime.opacity(0.45), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show another neighborhood")
         }
-        .buttonStyle(.plain)
+        .padding(BTSpacing.md)
+        .background(Color.btSurface)
+        .cornerRadius(BTRadius.md)
+        .overlay(
+            RoundedRectangle(cornerRadius: BTRadius.md)
+                .stroke(Color.btLine, lineWidth: 1)
+        )
+    }
+
+    /// "MANHATTAN · 3 TALKING", or just the borough while the count is unknown
+    /// or zero (a "0 talking" label would undersell a place that has posts).
+    private func cardEyebrow(_ n: ActiveNeighborhood) -> String {
+        let borough = n.borough.uppercased()
+        if let talking = viewModel.featuredTalking, talking > 0 {
+            return "\(borough) · \(talking) TALKING"
+        }
+        return borough
     }
 
     /// Open this neighborhood's feed on the Feed tab.
-    private func openNeighborhoodFeed(_ n: DiscoverNeighborhood) {
+    private func openNeighborhoodFeed(_ n: ActiveNeighborhood) {
         if let cached = neighborhoodCache.neighborhood(named: n.name) {
             appState.viewingNeighborhood = cached
         } else {
@@ -263,7 +300,7 @@ struct DiscoverView: View {
             let entry = NeighborhoodDirectory.all.first { NeighborhoodService.sameNeighborhood($0.name, n.name) }
             let shortCode = entry?.shortCode ?? String(n.name.prefix(4)).uppercased()
             appState.viewingNeighborhood = Neighborhood(
-                id: n.realId, name: n.name, shortCode: shortCode,
+                id: n.id, name: n.name, shortCode: shortCode,
                 borough: entry?.borough ?? n.borough.capitalized
             )
         }

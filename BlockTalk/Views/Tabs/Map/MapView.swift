@@ -271,6 +271,14 @@ struct MapTabView: View {
                                     Text("You're in \(hereShortCode)")
                                         .font(BTFont.bodySemibold(size: 12))
                                         .foregroundStyle(Color.btText)
+                                } else if outsideCoverage {
+                                    // The fix landed outside every covered
+                                    // neighborhood: say so instead of spinning forever
+                                    // (the Feed tab already does).
+                                    Circle().fill(Color.btWarn).frame(width: 6, height: 6)
+                                    Text("Outside BlockTalk · viewing only")
+                                        .font(BTFont.bodySemibold(size: 12))
+                                        .foregroundStyle(Color.btText)
                                 } else {
                                     // Granted but not resolved yet — don't assert a
                                     // false "You're in NYC" while the FAB below says
@@ -395,6 +403,20 @@ struct MapTabView: View {
                                 .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                             }
                             .padding(.bottom, BTSpacing.xxxl)
+                        } else if outsideCoverage {
+                            // Same wording as the Feed tab's outside-coverage bar.
+                            Text("You're outside a BlockTalk neighborhood. Browse anywhere; post from inside one.")
+                                .font(BTFont.bodySemibold(size: 12))
+                                .foregroundStyle(Color.btText2)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, BTSpacing.xl)
+                                .padding(.vertical, BTSpacing.md)
+                                .background(Color.btSurface2)
+                                .clipShape(RoundedRectangle(cornerRadius: BTRadius.lg))
+                                .overlay(RoundedRectangle(cornerRadius: BTRadius.lg).stroke(Color.btLine, lineWidth: 1))
+                                .padding(.horizontal, BTSpacing.xl)
+                                .padding(.bottom, BTSpacing.xxxl)
                         } else {
                             // GPS granted but not resolved yet — don't offer a drop
                             // that would geofence against the LES fallback.
@@ -752,6 +774,16 @@ struct MapTabView: View {
     }
 
     // MARK: - Helpers
+
+    /// Location is on and a fix came back, but it is inside no covered
+    /// neighborhood (outside the five boroughs, or over water). Mirrors the check
+    /// the Feed tab uses for its outside-coverage bar.
+    private var outsideCoverage: Bool {
+        locationService.permissionState == .granted
+            && appState.physicalNeighborhood == nil
+            && locationService.currentNeighborhood == nil
+            && locationService.neighborhoodResolved
+    }
 
     /// The single active neighborhood (only this one is highlighted). Uses the
     /// viewing neighborhood (reliable locally), falling back to GPS-resolved,
