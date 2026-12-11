@@ -211,7 +211,18 @@ struct BlockTalkApp: App {
                 .environment(edits)
                 .preferredColorScheme(.dark)
                 // "View on map" switches tabs underneath — dismiss so the map is visible.
-                .onChange(of: appState.selectedTab) { _, _ in appState.openedPost = nil }
+                .onChange(of: appState.selectedTab) { _, tab in
+                    appState.openedPost = nil
+                    let name: String
+                    switch tab {
+                    case 0: name = "Feed"
+                    case 1: name = "Map"
+                    case 2: name = "Discover"
+                    case 3: name = "You"
+                    default: name = String(tab)
+                    }
+                    Analytics.step("Switched to tab \(name)")
+                }
             }
             .onOpenURL { url in handleDeepLink(url) }
             // Keep the notification list fresh while the app is open, so the You

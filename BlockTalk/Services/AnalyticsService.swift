@@ -4,7 +4,15 @@ import PostHog
 enum Analytics {
     static func setup() {
         let config = PostHogConfig(apiKey: "phc_mRG44ZoagZjHHVWggXRh9nSF4B3GsH32HRLhKq6o98rX", host: "https://us.i.posthog.com")
+        // Fatal crashes are saved to disk and sent as $exception events on the next launch.
+        // Disabled automatically while a debugger is attached, so test from the home screen.
+        config.errorTrackingConfig.autoCapture = true
         PostHogSDK.shared.setup(config)
+    }
+
+    /// Breadcrumb attached to any crash that follows, so a crash report shows what the person was doing.
+    static func step(_ message: String) {
+        PostHogSDK.shared.addExceptionStep(message)
     }
 
     static func identify(userId: UUID, isSeed: Bool) {
