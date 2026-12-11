@@ -16,10 +16,14 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         didSet { deliverPendingNavigation() }
     }
 
+    /// Set by BlockTalkApp: re-read the notification list when a push lands while the app is open.
+    var onForegroundPush: (() -> Void)?
+
     private(set) var hasToken: Bool = false
     private var deviceTokenHex: String?
     private let tokenService = DeviceTokenService()
     private var pendingPostId: UUID?
+    private var pendingReplyId: UUID?
     private var pendingAuthority = false
 
     func checkPermission() {
@@ -119,7 +123,19 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        // Show banner + sound for foreground notifications
+        // Signed in and in the app: show our own banner (same two lines) and hold
+        // back the phone's, so there are never two. Refresh the list so the badge
+        // and the matching row are there by the time the banner is tapped.
+        let content = notification.request.content
+        if appState != nil, currentUserId != nil,
+           let item = BannerItem(pushTitle: content.title, pushBody: content.body, userInfo: content.userInfo) {
+            Task { @MainActor in
+                bannerCenter.offer(item)
+                self.onForegroundPush?()
+            }
+            completionHandler([])
+            return
+        }
         completionHandler([.banner, .sound])
     }
 
@@ -146,21 +162,26 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         if let postIdString = userInfo["post_id"] as? String,
            let postId = UUID(uuidString: postIdString) {
             print("[Push] post_id=\(postIdString) appState=\(appState == nil ? "nil" : "set")")
+            let replyId = (userInfo["reply_id"] as? String).flatMap(UUID.init(uuidString:))
             if let state = appState {
-                navigateToPost(postId, appState: state)
+                navigateToPost(postId, replyId: replyId, appState: state)
             } else {
                 print("[Push] appState nil — stashing postId for later")
                 pendingPostId = postId
+                pendingReplyId = replyId
             }
         }
         completionHandler()
     }
 
-    private func navigateToPost(_ postId: UUID, appState state: AppState) {
+    /// Open a post's thread, scrolled to `replyId` when there is one. Shared by
+    /// push taps and in-app banner taps.
+    func navigateToPost(_ postId: UUID, replyId: UUID? = nil, appState state: AppState) {
         Task {
             let postService = PostService()
             if let post = try? await postService.fetchPost(id: postId) {
                 await MainActor.run {
+                    state.openedPostFocusReplyId = replyId
                     state.openedPost = post
                 }
             } else {
@@ -174,7 +195,8 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         if let postId = pendingPostId {
             print("[Push] Delivering deferred navigation to post \(postId)")
             pendingPostId = nil
-            navigateToPost(postId, appState: state)
+            navigateToPost(postId, replyId: pendingReplyId, appState: state)
+            pendingReplyId = nil
         }
         if pendingAuthority {
             print("[Push] Delivering deferred authority navigation")

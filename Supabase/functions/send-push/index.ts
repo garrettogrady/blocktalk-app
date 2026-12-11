@@ -11,13 +11,14 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const DAILY_CAP = 8;
+const DAILY_CAP = 20;
 const BATCH_SIZE = 50;
 
 interface QueueItem {
   id: string;
   user_id: string;
   post_id: string | null;
+  reply_id?: string | null;
   kind: string;
   title: string;
   body: string;
@@ -225,6 +226,8 @@ Deno.serve(async () => {
         "thread-id": item.post_id ? `post-${item.post_id}` : undefined,
       },
       post_id: item.post_id,
+      // The comment to scroll to when the notification is tapped (00045).
+      reply_id: item.reply_id ?? null,
       kind: item.kind,
     };
 

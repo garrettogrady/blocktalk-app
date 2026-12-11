@@ -9,6 +9,9 @@ struct BTNotification: Codable, Identifiable, Sendable {
     var meta: String?
     var unread: Bool
     var relatedPostId: UUID?
+    /// The comment this is about, so a tap can scroll to it. Nil for older rows
+    /// and until script 00045 has been run.
+    var relatedReplyId: UUID?
     var createdAt: Date?
 
     enum CodingKeys: String, CodingKey {
@@ -16,6 +19,7 @@ struct BTNotification: Codable, Identifiable, Sendable {
         case userId = "user_id"
         case kind, title, preview, meta, unread
         case relatedPostId = "related_post_id"
+        case relatedReplyId = "related_reply_id"
         case createdAt = "created_at"
     }
 

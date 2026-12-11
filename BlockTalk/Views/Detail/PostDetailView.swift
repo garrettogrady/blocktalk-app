@@ -14,6 +14,8 @@ struct PostDetailView: View {
     /// The post refetched on open, so its author badge is from the same moment as
     /// the replies below it. The list's copy can carry a stale aura for the author.
     @State private var freshPost: Post?
+    /// The comment a notification pointed at: scrolled to and tinted for a moment.
+    @State private var focusReplyId: UUID?
 
     /// The post's status as it stands now: refetched row plus this session's edits.
     private var currentStatus: PostStatus { edits.apply(freshPost ?? post).status }
@@ -77,6 +79,7 @@ struct PostDetailView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     // Full post display at top — expanded (full text, standard
@@ -114,7 +117,7 @@ struct PostDetailView: View {
                                         guard let userId = appState.currentUser?.id else { return }
                                         viewModel.voteOnReply(replyId: replyId, userId: userId, direction: direction)
                                     },
-                                    highlightedReplyId: viewModel.replyingTo?.id
+                                    highlightedReplyId: viewModel.replyingTo?.id ?? focusReplyId
                                 )
                             }
                         }
@@ -127,6 +130,8 @@ struct PostDetailView: View {
             .scrollDismissesKeyboard(.interactively)
             .refreshable {
                 await viewModel.loadReplies(for: post)
+            }
+            .onChange(of: focusReplyId) { _, id in scrollToFocus(id, proxy) }
             }
 
             // Reply compose bar — only for a live post; a moderated post has
@@ -175,6 +180,23 @@ struct PostDetailView: View {
             if showsThread {
                 await viewModel.loadReplies(for: post)
             }
+            // Opened from a notification about one comment: go to it.
+            if appState.openedPost?.id == post.id, let target = appState.openedPostFocusReplyId {
+                appState.openedPostFocusReplyId = nil
+                if PostDetailViewModel.findReply(id: target, in: viewModel.replies) != nil {
+                    focusReplyId = target
+                }
+            }
+        }
+        // While this thread is on screen, a notification about it reloads the
+        // comments instead of dropping a banner over them.
+        .onAppear { bannerCenter.visiblePostId = post.id }
+        .onDisappear {
+            if bannerCenter.visiblePostId == post.id { bannerCenter.visiblePostId = nil }
+        }
+        .onChange(of: bannerCenter.threadRefreshTick) { _, _ in
+            guard bannerCenter.visiblePostId == post.id, showsThread else { return }
+            Task { await viewModel.loadReplies(for: post) }
         }
         // You deleted this post outright from its own screen: nothing left to show.
         .onChange(of: edits.isHardDeleted(postId: post.id)) { _, gone in
@@ -188,6 +210,24 @@ struct PostDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.replyError ?? "")
+        }
+    }
+
+    /// Scroll to the comment a notification was about. Nested comments sit inside
+    /// their top-level comment's row, which may not be built yet, so bring that
+    /// row in first and then settle on the comment itself.
+    private func scrollToFocus(_ id: UUID?, _ proxy: ScrollViewProxy) {
+        guard let id else { return }
+        let rootId = PostDetailViewModel.rootAncestor(of: id, in: viewModel.replies) ?? id
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            withAnimation { proxy.scrollTo(rootId, anchor: rootId == id ? .center : .top) }
+            if rootId != id {
+                try? await Task.sleep(for: .milliseconds(400))
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
+            }
+            try? await Task.sleep(for: .seconds(3))
+            if focusReplyId == id { focusReplyId = nil }
         }
     }
 

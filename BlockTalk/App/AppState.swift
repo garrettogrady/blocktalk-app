@@ -76,6 +76,9 @@ final class AppState {
     /// A post opened from one of the user's OWN notifications (in-app or push tap) —
     /// presented as the normal post thread (PostDetailView), not the share card.
     var openedPost: Post?
+    /// The comment to scroll to and tint when `openedPost` appears. Read once by
+    /// the thread view, then cleared.
+    var openedPostFocusReplyId: UUID?
     /// Pushes AuthorityView onto the You tab's stack (card tap, notification tap, push tap).
     var showAuthorityPage = false
 
@@ -204,6 +207,11 @@ final class BlockStore {
 
 /// Session-scoped notifications. Fetches from Supabase on load; report and
 /// appeal actions push new ones so they show in the bell + tab badge.
+///
+/// While the app is open the list is re-read every few seconds (see
+/// BlockTalkApp). Rows that are new since the previous read are handed to
+/// `bannerCenter`, which is what makes the banner and the live badge work for
+/// people who declined phone notifications.
 @MainActor
 @Observable
 final class NotificationStore {
@@ -211,6 +219,17 @@ final class NotificationStore {
     /// True when the last load failed, so the You tab can say so instead of
     /// showing "No notifications yet" to someone who has some.
     private(set) var loadFailed = false
+
+    /// Notes added on this phone only (report received, appeal submitted). Kept
+    /// apart so a re-read from the server does not wipe them.
+    private var localNotes: [BTNotification] = []
+    /// Every server row seen so far this session. A row outside this set on a
+    /// later read is new. Rows that count up in place keep their id, so "4 people
+    /// upvoted" does not banner again.
+    private var knownIds: Set<UUID> = []
+    /// False until the first successful read: what is already waiting when the
+    /// app opens belongs to the badge, not to a burst of banners.
+    private var hasBaseline = false
 
     var unreadCount: Int { items.filter(\.unread).count }
 
@@ -223,11 +242,29 @@ final class NotificationStore {
                 .limit(50)
                 .execute()
                 .value
-            items = fetched
+            let fresh = hasBaseline ? Self.freshRows(in: fetched, known: knownIds) : []
+            knownIds.formUnion(fetched.map(\.id))
+            hasBaseline = true
+            items = (localNotes + fetched).sorted {
+                ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
+            }
             loadFailed = false
+            // Oldest first, so several arriving together show in the order they happened.
+            for row in fresh.reversed() { bannerCenter.offer(BannerItem(row)) }
         } catch {
             loadFailed = true
             print("NotificationStore: failed to load — \(error)")
+        }
+    }
+
+    /// Unread rows not seen on an earlier read. Anything older than ten minutes is
+    /// left to the badge (a read that failed for a while should not replay history).
+    static func freshRows(in fetched: [BTNotification], known: Set<UUID>,
+                          now: Date = Date()) -> [BTNotification] {
+        fetched.filter { row in
+            guard row.unread, !known.contains(row.id) else { return false }
+            guard let at = row.createdAt else { return true }
+            return now.timeIntervalSince(at) < 600
         }
     }
 
@@ -235,21 +272,181 @@ final class NotificationStore {
         let note = BTNotification(id: UUID(), userId: UUID(), kind: kind, title: title,
                                   preview: preview, unread: true,
                                   relatedPostId: relatedPostId, createdAt: Date())
+        localNotes.insert(note, at: 0)
         items.insert(note, at: 0)
     }
 
     func markAllRead() {
         for i in items.indices { items[i].unread = false }
+        for i in localNotes.indices { localNotes[i].unread = false }
     }
 
     /// Mark a single notification read locally (instant UI); persist separately.
     func markRead(id: UUID) {
-        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-        items[i].unread = false
+        if let i = items.firstIndex(where: { $0.id == id }) { items[i].unread = false }
+        if let i = localNotes.firstIndex(where: { $0.id == id }) { localNotes[i].unread = false }
     }
 
-    func reset() { items = []; loadFailed = false }
+    /// Mark everything about one post read locally (banner tap, or its thread was
+    /// already open when the notification arrived); persist separately.
+    func markRead(postId: UUID) {
+        for i in items.indices where items[i].relatedPostId == postId { items[i].unread = false }
+        for i in localNotes.indices where localNotes[i].relatedPostId == postId { localNotes[i].unread = false }
+    }
+
+    func reset() {
+        items = []; localNotes = []; knownIds = []; hasBaseline = false; loadFailed = false
+    }
 }
+
+/// One in-app banner: two lines, the same two the phone's push carries.
+struct BannerItem: Identifiable, Equatable {
+    let id = UUID()
+    var line1: String
+    var line2: String?
+    var kind: String
+    var postId: UUID?
+    var replyId: UUID?
+    /// The list row this came from, when it came from the list rather than a push.
+    var notificationId: UUID?
+
+    /// Moderation notices get the orange edge.
+    var isWarning: Bool { kind == "moderation" }
+    /// Several arrived together and were folded into one; a tap opens the list.
+    var isSummary: Bool { kind == "summary" }
+
+    /// Two arrivals with the same key inside the dedupe window are the same event
+    /// seen twice (once as a push, once as a list row).
+    var dedupeKey: String { postId?.uuidString ?? "kind:\(kind):\(line1)" }
+
+    static func == (a: BannerItem, b: BannerItem) -> Bool { a.id == b.id }
+}
+
+extension BannerItem {
+    init(_ row: BTNotification) {
+        self.init(line1: row.title, line2: row.preview, kind: row.kind,
+                  postId: row.relatedPostId, replyId: row.relatedReplyId, notificationId: row.id)
+    }
+
+    /// From a push that arrived while the app was open.
+    init?(pushTitle: String, pushBody: String, userInfo: [AnyHashable: Any]) {
+        guard !pushTitle.isEmpty || !pushBody.isEmpty else { return nil }
+        let uuid: (String) -> UUID? = { key in (userInfo[key] as? String).flatMap(UUID.init(uuidString:)) }
+        self.init(line1: pushTitle.isEmpty ? pushBody : pushTitle,
+                  line2: pushTitle.isEmpty ? nil : pushBody,
+                  kind: userInfo["kind"] as? String ?? "reply",
+                  postId: uuid("post_id"), replyId: uuid("reply_id"), notificationId: nil)
+    }
+}
+
+/// Decides which banner is on screen. Banners come from two places (a push that
+/// arrives while the app is open, and new rows in the notification list); this
+/// drops the second sighting of the same event, holds back while the keyboard is
+/// up, shows one at a time, and folds a pile-up into a single summary.
+@MainActor
+@Observable
+final class BannerCenter {
+    private(set) var current: BannerItem?
+    private var queue: [BannerItem] = []
+    private var recent: [String: Date] = [:]
+    private var dismissTask: Task<Void, Never>?
+    private var keyboardUp = false
+
+    /// The thread on screen right now. A notification about it reloads the thread
+    /// instead of showing a banner over the conversation it belongs to.
+    var visiblePostId: UUID?
+    /// Bumped when the open thread has something new; the thread view reloads on change.
+    private(set) var threadRefreshTick = 0
+
+    /// Wired up by BlockTalkApp.
+    var onTap: ((BannerItem) -> Void)?
+    var onSeenInOpenThread: ((UUID) -> Void)?
+    /// Called when `current` is about to appear, so the overlay window can be shown first.
+    var onWillShow: (() -> Void)?
+    var onDidHide: (() -> Void)?
+
+    static let showSeconds: Double = 4
+    static let dedupeSeconds: TimeInterval = 45
+    static let summaryThreshold = 3
+
+    init() {
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.keyboardUp = true }
+        }
+        nc.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.keyboardUp = false
+                self?.pump()
+            }
+        }
+    }
+
+    func offer(_ item: BannerItem) {
+        let now = Date()
+        recent = recent.filter { now.timeIntervalSince($0.value) < Self.dedupeSeconds }
+        guard recent[item.dedupeKey] == nil else { return }
+        recent[item.dedupeKey] = now
+
+        if let postId = item.postId, postId == visiblePostId {
+            threadRefreshTick += 1
+            onSeenInOpenThread?(postId)
+            return
+        }
+        queue.append(item)
+        pump()
+    }
+
+    /// What to show next from a waiting pile: the oldest one, or a single summary
+    /// when three or more have built up.
+    static func next(from queue: [BannerItem]) -> (show: BannerItem, rest: [BannerItem])? {
+        guard let first = queue.first else { return nil }
+        if queue.count >= summaryThreshold {
+            return (BannerItem(line1: "\(queue.count) new notifications", line2: "Tap to see them",
+                               kind: "summary", postId: nil, replyId: nil, notificationId: nil), [])
+        }
+        return (first, Array(queue.dropFirst()))
+    }
+
+    private func pump() {
+        guard current == nil, !keyboardUp, let (show, rest) = Self.next(from: queue) else { return }
+        queue = rest
+        onWillShow?()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        current = show
+        dismissTask?.cancel()
+        dismissTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.showSeconds))
+            if !Task.isCancelled { self?.dismiss() }
+        }
+    }
+
+    func dismiss() {
+        guard current != nil else { return }
+        dismissTask?.cancel()
+        current = nil
+        Task { [weak self] in
+            // Let the slide-out finish before the next one drops in.
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let self else { return }
+            if self.current == nil { self.onDidHide?() }
+            self.pump()
+        }
+    }
+
+    func tapped() {
+        guard let item = current else { return }
+        dismiss()
+        onTap?(item)
+    }
+
+    func reset() {
+        queue = []; recent = [:]; visiblePostId = nil
+        dismiss()
+    }
+}
+
+@MainActor let bannerCenter = BannerCenter()
 
 /// Session-scoped offline queue. Posts made offline queue locally; when
 /// NWPathMonitor detects connectivity they flush to Supabase for real.

@@ -25,6 +25,11 @@ final class PostDetailViewModel {
         }
         return nil
     }
+
+    /// The top-level comment that `id` sits under (itself, if it is top-level).
+    static func rootAncestor(of id: UUID, in nodes: [Reply]) -> UUID? {
+        nodes.first { $0.id == id || findReply(id: id, in: $0.children ?? []) != nil }?.id
+    }
     var onReplyCreated: ((UUID, UUID) -> Void)?
 
     var replyHasHate: Bool {

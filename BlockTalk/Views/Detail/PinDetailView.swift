@@ -13,6 +13,7 @@ struct PinDetailView: View {
     @Environment(LocationService.self) private var location
     @Environment(LocalContentStore.self) private var localContent
     @Environment(BlockStore.self) private var blockStore
+    @Environment(EnrollmentStore.self) private var enrollments
     @State private var viewModel = PostDetailViewModel()
 
     private var replyAuthor: ReplyAuthor {
@@ -122,7 +123,20 @@ struct PinDetailView: View {
         }
         .task {
             viewModel.post = post
+            // Commenting follows the post, same as on the regular thread screen,
+            // so later replies reach you.
+            viewModel.onReplyCreated = { userId, postId in
+                enrollments.enroll(userId: userId, postId: postId)
+            }
             await viewModel.loadReplies(for: post)
+        }
+        .onAppear { bannerCenter.visiblePostId = post.id }
+        .onDisappear {
+            if bannerCenter.visiblePostId == post.id { bannerCenter.visiblePostId = nil }
+        }
+        .onChange(of: bannerCenter.threadRefreshTick) { _, _ in
+            guard bannerCenter.visiblePostId == post.id else { return }
+            Task { await viewModel.loadReplies(for: post) }
         }
     }
 

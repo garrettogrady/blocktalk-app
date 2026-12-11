@@ -202,6 +202,7 @@ struct NotificationsView: View {
             // dismissing it returns cleanly to the tab (not a stacked sheet).
             dismiss()
             try? await Task.sleep(for: .milliseconds(350))
+            appState.openedPostFocusReplyId = notification.relatedReplyId
             appState.openedPost = post
         }
     }
@@ -216,6 +217,104 @@ struct NotificationsView: View {
 
     private func timeAgo(_ date: Date) -> String {
         RelativeTime.long(since: date)
+    }
+}
+
+// MARK: - In-app banner
+
+/// The banner itself: two lines, no icon, a coloured left edge (lime, or orange
+/// for a moderation notice). Tap opens what it is about; swipe up dismisses.
+struct NotificationBannerView: View {
+    let item: BannerItem
+    var onTap: () -> Void
+    var onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.line1)
+                .font(BTFont.bodySemibold(size: 14))
+                .foregroundStyle(Color.btText)
+                .lineLimit(1)
+            if let line2 = item.line2, !line2.isEmpty {
+                Text(line2)
+                    .font(BTFont.body(size: 13))
+                    .foregroundStyle(Color.btText2)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, BTSpacing.md + 3)
+        .padding(.trailing, BTSpacing.md)
+        .padding(.vertical, 10)
+        .background(Color.btSurface2)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(item.isWarning ? Color.btWarn : Color.btLime).frame(width: 3)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.btLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
+        .gesture(DragGesture(minimumDistance: 8).onEnded { drag in
+            if drag.translation.height < -8 { onDismiss() }
+        })
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens it")
+    }
+}
+
+/// What the banner window hosts: nothing, or the current banner sliding in from the top.
+private struct BannerHostView: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            if let item = bannerCenter.current {
+                NotificationBannerView(item: item,
+                                       onTap: { bannerCenter.tapped() },
+                                       onDismiss: { bannerCenter.dismiss() })
+                    .padding(.horizontal, 10)
+                    .padding(.top, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(item.id)
+            }
+            Spacer(minLength: 0)
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: bannerCenter.current)
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// Shows the banner in its own small window above everything else, so it appears
+/// over sheets and full-screen threads too. The window only covers the strip at
+/// the top of the screen and only exists while a banner is up, so it never
+/// swallows touches meant for the app underneath.
+@MainActor
+enum BannerWindow {
+    private static var window: UIWindow?
+
+    static func show() {
+        guard window == nil,
+              let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive })
+                ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        let top = scene.windows.first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 47
+        let host = UIHostingController(rootView: BannerHostView())
+        host.view.backgroundColor = .clear
+        let w = UIWindow(windowScene: scene)
+        w.frame = CGRect(x: 0, y: 0, width: scene.screen.bounds.width, height: top + 84)
+        w.windowLevel = .statusBar
+        w.backgroundColor = .clear
+        w.overrideUserInterfaceStyle = .dark
+        w.rootViewController = host
+        w.isHidden = false
+        window = w
+    }
+
+    static func hide() {
+        window?.isHidden = true
+        window = nil
     }
 }
 

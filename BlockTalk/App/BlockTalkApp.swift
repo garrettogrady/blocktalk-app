@@ -52,6 +52,57 @@ struct BlockTalkApp: App {
     @State private var showLaunchLogo = true
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Connect the banner to the rest of the app: where its window comes from,
+    /// what a tap opens, and what counts as read.
+    private func wireBanner() {
+        bannerCenter.onWillShow = { BannerWindow.show() }
+        bannerCenter.onDidHide = { BannerWindow.hide() }
+        pushManager.onForegroundPush = {
+            guard let userId = appState.currentUser?.id else { return }
+            Task { await notifications.load(userId: userId) }
+        }
+        // The thread was already open: the new comment appears there, so the rows
+        // about it are read.
+        bannerCenter.onSeenInOpenThread = { postId in
+            notifications.markRead(postId: postId)
+            if let userId = appState.currentUser?.id {
+                Task { try? await NotificationService().markRead(userId: userId, postId: postId) }
+            }
+        }
+        bannerCenter.onTap = { item in
+            guard appState.stage == .app else { return }
+            if item.isSummary {
+                appState.selectedTab = 3
+                return
+            }
+            if let postId = item.postId {
+                notifications.markRead(postId: postId)
+                if let userId = appState.currentUser?.id {
+                    Task { try? await NotificationService().markRead(userId: userId, postId: postId) }
+                }
+                pushManager.navigateToPost(postId, replyId: item.replyId, appState: appState)
+            } else if let id = item.notificationId {
+                notifications.markRead(id: id)
+                Task { try? await NotificationService().markRead(id: id) }
+            }
+            if item.kind == "authority" {
+                appState.selectedTab = 3
+                appState.showAuthorityPage = true
+            }
+        }
+        #if DEBUG
+        // Launch with -bannerDemo to see a sample banner without a second account.
+        if ProcessInfo.processInfo.arguments.contains("-bannerDemo") {
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                bannerCenter.offer(BannerItem(line1: "@parkbench replied to your comment",
+                                              line2: "They said the fence repair is done Friday, so maybe the weekend if the rain holds off.",
+                                              kind: "reply", postId: nil, replyId: nil, notificationId: nil))
+            }
+        }
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -163,7 +214,20 @@ struct BlockTalkApp: App {
                 .onChange(of: appState.selectedTab) { _, _ in appState.openedPost = nil }
             }
             .onOpenURL { url in handleDeepLink(url) }
+            // Keep the notification list fresh while the app is open, so the You
+            // badge moves and new rows become banners without waiting for a relaunch.
+            .task(id: "\(appState.stage == .app)-\(scenePhase == .active)") {
+                guard appState.stage == .app, scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(20))
+                    if Task.isCancelled { break }
+                    if let userId = appState.currentUser?.id {
+                        await notifications.load(userId: userId)
+                    }
+                }
+            }
             .task {
+                wireBanner()
                 UNUserNotificationCenter.current().delegate = pushManager
                 pushManager.appState = appState
                 pushManager.checkPermission()
@@ -194,6 +258,7 @@ struct BlockTalkApp: App {
                     edits.reset()
                     pinStore.reset()
                     notifications.reset()
+                    bannerCenter.reset()
                     enrollments.reset()
                     moderation.reset()
                     blockStore.reset()

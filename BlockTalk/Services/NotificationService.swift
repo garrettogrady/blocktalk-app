@@ -28,6 +28,17 @@ struct NotificationService {
             .execute()
     }
 
+    /// Everything unread about one post (used when a banner for it is tapped, or
+    /// its thread is already open when the notification arrives).
+    func markRead(userId: UUID, postId: UUID) async throws {
+        try await supabase.from("notifications")
+            .update(["unread": false])
+            .eq("user_id", value: userId.uuidString)
+            .eq("related_post_id", value: postId.uuidString)
+            .eq("unread", value: true)
+            .execute()
+    }
+
     func unreadCount(userId: UUID) async throws -> Int {
         let result: [BTNotification] = try await supabase.from("notifications")
             .select()

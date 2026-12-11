@@ -10,6 +10,7 @@ struct SettingsNotificationsView: View {
     @AppStorage("notif_manuallyFollowed") private var manuallyFollowed = true
     @AppStorage("notif_dailyPrompt") private var dailyPromptEnabled = true
     @AppStorage("notif_authority") private var authorityEnabled = true
+    @AppStorage("notif_votes") private var votesEnabled = true
     @AppStorage("notif_moderation") private var moderationEnabled = true
 
     @State private var loaded = false
@@ -37,14 +38,26 @@ struct SettingsNotificationsView: View {
                             Text("Replies")
                                 .font(BTFont.bodyMedium(size: 15))
                                 .foregroundStyle(Color.btText)
-                            Text("When someone replies to your post")
+                            Text("When someone replies to your post or your comment")
+                                .font(BTFont.body(size: 12))
+                                .foregroundStyle(Color.btText3)
+                        }
+                    }
+                    .tint(Color.btLime)
+
+                    Toggle(isOn: $votesEnabled) {
+                        VStack(alignment: .leading, spacing: BTSpacing.xs) {
+                            Text("Upvotes")
+                                .font(BTFont.bodyMedium(size: 15))
+                                .foregroundStyle(Color.btText)
+                            Text("When people upvote your post or comment")
                                 .font(BTFont.body(size: 12))
                                 .foregroundStyle(Color.btText3)
                         }
                     }
                     .tint(Color.btLime)
                 } header: {
-                    Text("FOR YOUR POSTS")
+                    Text("FOR YOUR POSTS AND COMMENTS")
                         .font(BTFont.mono(size: 11))
                         .foregroundStyle(Color.btText3)
                 }
@@ -58,7 +71,7 @@ struct SettingsNotificationsView: View {
                             Text("Replied-to")
                                 .font(BTFont.bodyMedium(size: 15))
                                 .foregroundStyle(Color.btText)
-                            Text("New replies on posts you replied to")
+                            Text("Other replies on posts you commented on")
                                 .font(BTFont.body(size: 12))
                                 .foregroundStyle(Color.btText3)
                         }
@@ -150,6 +163,7 @@ struct SettingsNotificationsView: View {
         .onChange(of: manuallyFollowed) { _, _ in debounceSave() }
         .onChange(of: dailyPromptEnabled) { _, _ in debounceSave() }
         .onChange(of: authorityEnabled) { _, _ in debounceSave() }
+        .onChange(of: votesEnabled) { _, _ in debounceSave() }
     }
 
     private func loadFromServer() async {
@@ -161,6 +175,7 @@ struct SettingsNotificationsView: View {
             manuallyFollowed = prefs.manuallyFollowed
             dailyPromptEnabled = prefs.weeklyPrompt
             authorityEnabled = prefs.authority
+            votesEnabled = prefs.votes
         }
         loaded = true
     }
@@ -180,7 +195,8 @@ struct SettingsNotificationsView: View {
                 repliedTo: repliedToEnabled,
                 manuallyFollowed: manuallyFollowed,
                 weeklyPrompt: dailyPromptEnabled,
-                authority: authorityEnabled
+                authority: authorityEnabled,
+                votes: votesEnabled
             )
             try? await service.upsert(prefs)
         }

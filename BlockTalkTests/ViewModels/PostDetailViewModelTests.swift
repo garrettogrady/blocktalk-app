@@ -169,3 +169,84 @@ final class DiscoverRandomizerTests: XCTestCase {
         XCTAssertNil(DiscoverViewModel.nextPick(from: [], excluding: nil))
     }
 }
+
+// MARK: - Notifications and the in-app banner
+
+@MainActor
+final class NotificationBannerTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func row(_ title: String = "x", unread: Bool = true, minutesAgo: Double = 0,
+                     postId: UUID? = nil) -> BTNotification {
+        BTNotification(id: UUID(), userId: UUID(), kind: "reply", title: title, preview: "p",
+                       unread: unread, relatedPostId: postId,
+                       createdAt: now.addingTimeInterval(-minutesAgo * 60))
+    }
+
+    func testOnlyUnseenUnreadRecentRowsBecomeBanners() {
+        let seen = row("seen"), read = row("read", unread: false)
+        let old = row("old", minutesAgo: 30), fresh = row("fresh", minutesAgo: 1)
+        let out = NotificationStore.freshRows(in: [fresh, seen, read, old], known: [seen.id], now: now)
+        XCTAssertEqual(out.map(\.title), ["fresh"])
+    }
+
+    func testARowThatCountsUpInPlaceDoesNotBannerAgain() {
+        var grouped = row("Someone upvoted your post")
+        let known: Set<UUID> = [grouped.id]
+        grouped.unread = true
+        XCTAssertTrue(NotificationStore.freshRows(in: [grouped], known: known, now: now).isEmpty)
+    }
+
+    func testBannersShowOneAtATimeThenFoldIntoASummary() {
+        let a = BannerItem(row("a")), b = BannerItem(row("b")), c = BannerItem(row("c"))
+        XCTAssertNil(BannerCenter.next(from: []))
+
+        let two = BannerCenter.next(from: [a, b])
+        XCTAssertEqual(two?.show.line1, "a")
+        XCTAssertEqual(two?.rest.map(\.line1), ["b"])
+
+        let three = BannerCenter.next(from: [a, b, c])
+        XCTAssertEqual(three?.show.line1, "3 new notifications")
+        XCTAssertTrue(three?.show.isSummary ?? false)
+        XCTAssertEqual(three?.rest.count, 0)
+    }
+
+    func testPushAndListRowForTheSamePostShareADedupeKey() {
+        let postId = UUID(), replyId = UUID()
+        let fromPush = BannerItem(pushTitle: "@a replied to your post", pushBody: "hello",
+                                  userInfo: ["post_id": postId.uuidString, "reply_id": replyId.uuidString,
+                                             "kind": "reply"])
+        let fromRow = BannerItem(row("Someone replied to your post", postId: postId))
+        XCTAssertEqual(fromPush?.dedupeKey, fromRow.dedupeKey)
+        XCTAssertEqual(fromPush?.replyId, replyId)
+        XCTAssertEqual(fromPush?.line2, "hello")
+        XCTAssertNil(BannerItem(pushTitle: "", pushBody: "", userInfo: [:]))
+    }
+
+    func testModerationBannerIsTheWarningOne() {
+        let item = BannerItem(line1: "Your post is under review", line2: nil, kind: "moderation",
+                              postId: nil, replyId: nil, notificationId: nil)
+        XCTAssertTrue(item.isWarning)
+        XCTAssertFalse(BannerItem(row()).isWarning)
+    }
+
+    func testPreferencesDecodeBeforeTheVotesColumnExists() throws {
+        let json = """
+        {"user_id":"\(UUID().uuidString)","master_enabled":true,"replies":false,"replied_to":true,
+         "manually_followed":true,"weekly_prompt":true,"authority":true}
+        """
+        let prefs = try JSONDecoder().decode(NotificationPreferences.self, from: Data(json.utf8))
+        XCTAssertTrue(prefs.votes)
+        XCTAssertFalse(prefs.replies)
+    }
+
+    func testNotificationDecodesWithAndWithoutACommentId() throws {
+        let replyId = UUID()
+        let base = "\"id\":\"\(UUID().uuidString)\",\"user_id\":\"\(UUID().uuidString)\",\"kind\":\"reply\",\"title\":\"t\",\"unread\":true"
+        let with = try JSONDecoder().decode(
+            BTNotification.self, from: Data("{\(base),\"related_reply_id\":\"\(replyId.uuidString)\"}".utf8))
+        let without = try JSONDecoder().decode(BTNotification.self, from: Data("{\(base)}".utf8))
+        XCTAssertEqual(with.relatedReplyId, replyId)
+        XCTAssertNil(without.relatedReplyId)
+    }
+}
