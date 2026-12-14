@@ -7,7 +7,21 @@ struct NeighborhoodPickerView: View {
     var title: String = "Home Neighborhood"
     /// Label for the confirm CTA given the picked name (default "MOVE TO X")
     var confirmCta: ((String) -> String)? = nil
+    /// The Feed's extras at the top of the list: home, All NYC, recently viewed
+    /// and recently active neighborhoods. Nil everywhere else (choosing a home
+    /// neighborhood has no "All NYC").
+    var shortcuts: Shortcuts? = nil
     var onConfirm: (Neighborhood) -> Void
+
+    struct Shortcuts {
+        var homeName: String?
+        /// The neighborhood the person is standing in, when it is not home.
+        var hereName: String?
+        var recentNames: [String] = []
+        var onPickCity: () -> Void
+    }
+
+    @State private var active: [ActiveNeighborhood] = []
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -35,7 +49,9 @@ struct NeighborhoodPickerView: View {
             header
             searchBar
             list
-            confirmBar
+            // The Feed's list opens a neighborhood on one tap, so it has no
+            // confirm step. Choosing a home neighborhood still confirms.
+            if shortcuts == nil { confirmBar }
         }
         .background(Color.btBg.ignoresSafeArea())
         // Let the stack run to the physical screen bottom so the confirm bar's
@@ -63,6 +79,7 @@ struct NeighborhoodPickerView: View {
                 }
             }
             if picked.isEmpty { picked = currentValue?.name ?? "" }
+            if shortcuts != nil, active.isEmpty { await loadActive() }
         }
     }
 
@@ -131,6 +148,7 @@ struct NeighborhoodPickerView: View {
                         .frame(maxWidth: .infinity)
                         .padding(36)
                 } else {
+                    if showsShortcuts { shortcutRows }
                     ForEach(sections, id: \.borough) { section in
                         Section {
                             ForEach(section.items) { n in
@@ -157,17 +175,115 @@ struct NeighborhoodPickerView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private func row(_ n: Neighborhood) -> some View {
+    // MARK: - Shortcuts (Feed only)
+
+    /// Only while not searching: a search should show plain matches.
+    private var showsShortcuts: Bool {
+        shortcuts != nil && query.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func find(_ name: String) -> Neighborhood? {
+        neighborhoods.first { NeighborhoodService.sameNeighborhood($0.name, name) }
+    }
+
+    private func loadActive() async {
+        #if DEBUG
+        if FeedDemo.isOn { active = FeedDemo.active; return }
+        #endif
+        guard let all = try? await PostService().neighborhoodActivity() else { return }
+        active = DiscoverViewModel.recentlyActive(all)
+    }
+
+    /// Recently active neighborhoods not already listed above, newest first.
+    private var activeRows: [(hood: Neighborhood, note: String)] {
+        let taken = (shortcuts?.recentNames ?? []) + [shortcuts?.homeName, shortcuts?.hereName].compactMap { $0 }
+        return active
+            .filter { a in !taken.contains { NeighborhoodService.sameNeighborhood($0, a.name) } }
+            .prefix(6)
+            .compactMap { a in
+                guard let hood = find(a.name) else { return nil }
+                let note = a.latestAt.map { "LAST POST \(RelativeTime.long(since: $0).uppercased())" } ?? "ACTIVE"
+                return (hood, note)
+            }
+    }
+
+    private func shortcutHeader(_ title: String) -> some View {
+        Text(title)
+            .font(BTFont.mono(size: 10)).tracking(0.8)
+            .foregroundStyle(Color.btText3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+    }
+
+    private var divider: some View { Rectangle().fill(Color.btLine).frame(height: 1) }
+
+    @ViewBuilder
+    private var shortcutRows: some View {
+        if let home = shortcuts?.homeName.flatMap(find) {
+            row(home, note: "HOME")
+            divider
+        }
+        if let here = shortcuts?.hereName.flatMap(find),
+           !NeighborhoodService.sameNeighborhood(here.name, shortcuts?.homeName ?? "") {
+            row(here, note: "YOU ARE HERE")
+            divider
+        }
+        Button {
+            shortcuts?.onPickCity()
+            dismiss()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("All NYC").font(BTFont.bodyMedium(size: 14)).foregroundStyle(Color.btText)
+                    Text("EVERY NEIGHBORHOOD").font(BTFont.mono(size: 10)).tracking(0.4)
+                        .foregroundStyle(Color.btText3)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        divider
+
+        let recents = (shortcuts?.recentNames ?? []).compactMap(find)
+        if !recents.isEmpty {
+            shortcutHeader("RECENT")
+            // Keyed apart from the borough lists below: the same neighborhood
+            // appears there too, and a shared id makes the list reuse that row.
+            ForEach(recents.map { (key: "recent-\($0.name)", hood: $0) }, id: \.key) { item in
+                row(item.hood, note: "RECENTLY VIEWED")
+                divider
+            }
+        }
+        if !activeRows.isEmpty {
+            shortcutHeader("ACTIVE NOW")
+            ForEach(activeRows.map { (key: "active-\($0.hood.name)", row: $0) }, id: \.key) { keyed in
+                let item = keyed.row
+                row(item.hood, note: item.note)
+                divider
+            }
+        }
+    }
+
+    private func row(_ n: Neighborhood, note: String? = nil) -> some View {
         let isPicked = n.name == picked
         let isCurrent = n.name == currentValue?.name
         return Button {
             searchFocused = false       // drop the keyboard
             picked = n.name             // select (confirm via the bottom bar)
+            if shortcuts != nil {       // Feed's list: open it right away
+                onConfirm(n)
+                dismiss()
+            }
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(n.name).font(BTFont.bodyMedium(size: 14)).foregroundStyle(Color.btText)
-                    Text(isCurrent ? "\(n.shortCode)  ·  CURRENT" : n.shortCode)
+                    Text(note ?? (isCurrent ? "\(n.shortCode)  ·  CURRENT" : n.shortCode))
                         .font(BTFont.mono(size: 10)).tracking(0.4)
                         .foregroundStyle(Color.btText3)
                 }

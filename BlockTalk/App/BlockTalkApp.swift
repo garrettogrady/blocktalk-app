@@ -50,6 +50,7 @@ struct BlockTalkApp: App {
     /// or any network call — dismissed by a local, hard-capped timer (see body .task),
     /// so it can never trap the app. Starts true so the logo shows the instant we render.
     @State private var showLaunchLogo = true
+    @State private var showOpenPushAsk = false
     @Environment(\.scenePhase) private var scenePhase
 
     /// Connect the banner to the rest of the app: where its window comes from,
@@ -214,6 +215,8 @@ struct BlockTalkApp: App {
                 .onChange(of: appState.selectedTab) { _, _ in appState.openedPost = nil }
             }
             .onOpenURL { url in handleDeepLink(url) }
+            // The "turn on notifications?" ask when the app opens (see offerPushAtOpen).
+            .sheet(isPresented: $showOpenPushAsk) { PushPermissionSheet(general: true) }
             // Keep the notification list fresh while the app is open, so the You
             // badge moves and new rows become banners without waiting for a relaunch.
             .task(id: "\(appState.stage == .app)-\(scenePhase == .active)") {
@@ -265,7 +268,10 @@ struct BlockTalkApp: App {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .background { PushAskThrottle.noteBackground() }
                 if phase == .active {
+                    PushAskThrottle.noteActive()
+                    offerPushAtOpen()
                     locationService.checkPermission()
                     pushManager.checkPermission()
                     Analytics.appOpened()
@@ -293,6 +299,32 @@ struct BlockTalkApp: App {
                     appState.physicalNeighborhood = nil
                 }
             }
+        }
+    }
+
+    /// From the second session on, opening the app is one of the moments it may
+    /// offer push, so people who only read are asked too. Same pace as the asks
+    /// after a post, reply or vote (see PushAskThrottle).
+    private func offerPushAtOpen() {
+        Task {
+            // Let the launch settle and the phone's permission be re-read first.
+            try? await Task.sleep(for: .seconds(2.5))
+            #if DEBUG
+            // -pushAskDemo shows the sheet in the simulator; add -pushAskRefused
+            // for the version shown after the iPhone pop-up was refused.
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-pushAskDemo") {
+                if args.contains("-pushAskRefused") { pushManager.permissionState = .denied }
+                showOpenPushAsk = true
+                return
+            }
+            if FeedDemo.isOn { return }
+            #endif
+            guard scenePhase == .active, appState.stage == .app, appState.currentUser != nil,
+                  appState.openedPost == nil,
+                  PushAskThrottle.shouldAsk(after: .open, state: pushManager.permissionState) else { return }
+            PushAskThrottle.markAsked()
+            showOpenPushAsk = true
         }
     }
 
@@ -341,6 +373,20 @@ struct BlockTalkApp: App {
             default: break
             }
             if appState.stage != .splash { return }
+        }
+        // Sample feed with no account: see FeedDemo.
+        if FeedDemo.isOn {
+            appState.currentUser = FeedDemo.user
+            appState.homeNeighborhood = FeedDemo.home
+            appState.viewingNeighborhood = FeedDemo.home
+            // -feedDemoElsewhere starts on another neighborhood, for screenshots.
+            if ProcessInfo.processInfo.arguments.contains("-feedDemoElsewhere") {
+                appState.viewingNeighborhood = FeedDemo.neighborhoods[1]
+            }
+            if ProcessInfo.processInfo.arguments.contains("-feedDemoDiscover") { appState.selectedTab = 2 }
+            appState.hasResolvedInitialNeighborhood = true
+            appState.stage = .app
+            return
         }
         #endif
 

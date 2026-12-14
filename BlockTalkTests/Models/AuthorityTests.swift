@@ -273,28 +273,87 @@ final class ShareHelperTests: XCTestCase {
 }
 
 final class PushAskThrottleTests: XCTestCase {
-    func testAsksAfterAnyActionAtMostThreeTimesAndBellAlwaysAsks() {
+    private func scratch() -> (UserDefaults, () -> Void) {
         let suite = "PushAskThrottleTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
-        let day = PushAskThrottle.interval
+        return (defaults, { defaults.removePersistentDomain(forName: suite) })
+    }
 
-        for trigger in [PushAskThrottle.Trigger.vote, .post, .reply] {
-            XCTAssertTrue(PushAskThrottle.shouldAsk(after: trigger, state: .undetermined, now: now, defaults: defaults))
-            PushAskThrottle.markAsked(now: now, defaults: defaults)
-            // Same day, any action: no second ask.
-            XCTAssertFalse(PushAskThrottle.shouldAsk(after: .vote, state: .undetermined,
-                                                     now: now.addingTimeInterval(3600), defaults: defaults))
-            now = now.addingTimeInterval(day)
+    private var utc: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }
+
+    /// Opens a new session (as if back after an hour away) at `now`.
+    private func newSession(_ defaults: UserDefaults, at now: Date) {
+        PushAskThrottle.noteBackground(now: now.addingTimeInterval(-3600), defaults: defaults)
+        PushAskThrottle.noteActive(now: now, defaults: defaults)
+    }
+
+    func testAskPaceIsFirmThenDailyThenWeekly() {
+        let (defaults, cleanup) = scratch()
+        defer { cleanup() }
+        let cal = utc
+        let hour: TimeInterval = 3600, day: TimeInterval = 86_400
+        // Midnight UTC, so the hour offsets below stay inside one day.
+        let start = cal.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        func ask(_ t: PushAskThrottle.Trigger, _ at: Date, _ state: PushPermissionState = .undetermined) -> Bool {
+            PushAskThrottle.shouldAsk(after: t, state: state, now: at, defaults: defaults, calendar: cal)
         }
-        // Three asks used up: posting, replying and voting stop asking for good.
-        now = now.addingTimeInterval(30 * day)
-        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .post, state: .undetermined, now: now, defaults: defaults))
-        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .vote, state: .undetermined, now: now, defaults: defaults))
-        // A bell tap still asks, unless iOS has already been answered.
-        XCTAssertTrue(PushAskThrottle.shouldAsk(after: .bell, state: .undetermined, now: now, defaults: defaults))
-        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .bell, state: .denied, now: now, defaults: defaults))
+        func mark(_ at: Date) { PushAskThrottle.markAsked(now: at, defaults: defaults, calendar: cal) }
+
+        // Days 1 to 3: once a session, twice a day.
+        for d in 0..<PushAskThrottle.firmDays {
+            let morning = start.addingTimeInterval(Double(d) * day + 9 * hour)
+            newSession(defaults, at: morning)
+            XCTAssertTrue(ask(.post, morning))
+            mark(morning)
+            XCTAssertFalse(ask(.vote, morning.addingTimeInterval(60)), "same session")
+            newSession(defaults, at: morning.addingTimeInterval(3 * hour))
+            XCTAssertTrue(ask(.reply, morning.addingTimeInterval(3 * hour)))
+            mark(morning.addingTimeInterval(3 * hour))
+            newSession(defaults, at: morning.addingTimeInterval(6 * hour))
+            XCTAssertFalse(ask(.vote, morning.addingTimeInterval(6 * hour)), "third ask in a day")
+        }
+        // Days 4 to 10: once a day, however many sessions.
+        let day5 = start.addingTimeInterval(4 * day + 9 * hour)
+        newSession(defaults, at: day5)
+        XCTAssertTrue(ask(.vote, day5))
+        mark(day5)
+        newSession(defaults, at: day5.addingTimeInterval(4 * hour))
+        XCTAssertFalse(ask(.post, day5.addingTimeInterval(4 * hour)))
+        // After day 10: once a week.
+        let later = start.addingTimeInterval(20 * day + 9 * hour)
+        newSession(defaults, at: later)
+        XCTAssertTrue(ask(.post, later))
+        mark(later)
+        newSession(defaults, at: later.addingTimeInterval(3 * day))
+        XCTAssertFalse(ask(.post, later.addingTimeInterval(3 * day)))
+        XCTAssertTrue(ask(.post, later.addingTimeInterval(7 * day)))
+        // A refused phone is still asked (the sheet points to Settings); a phone
+        // with push on never is.
+        XCTAssertTrue(ask(.post, later.addingTimeInterval(7 * day), .denied))
+        XCTAssertFalse(ask(.post, later.addingTimeInterval(7 * day), .granted))
+        // A bell tap always asks until iOS has been answered.
+        XCTAssertTrue(ask(.bell, later.addingTimeInterval(60)))
+        XCTAssertFalse(ask(.bell, later.addingTimeInterval(60), .denied))
+    }
+
+    func testOpeningTheAppAsksOnlyFromTheSecondSession() {
+        let (defaults, cleanup) = scratch()
+        defer { cleanup() }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(PushAskThrottle.noteActive(now: start, defaults: defaults), 1)
+        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .open, state: .undetermined, now: start, defaults: defaults))
+        // A short trip away is the same session.
+        PushAskThrottle.noteBackground(now: start.addingTimeInterval(60), defaults: defaults)
+        XCTAssertEqual(PushAskThrottle.noteActive(now: start.addingTimeInterval(300), defaults: defaults), 1)
+        // Half an hour away starts a new one.
+        PushAskThrottle.noteBackground(now: start.addingTimeInterval(600), defaults: defaults)
+        XCTAssertEqual(PushAskThrottle.noteActive(now: start.addingTimeInterval(3000), defaults: defaults), 2)
+        XCTAssertTrue(PushAskThrottle.shouldAsk(after: .open, state: .undetermined,
+                                                now: start.addingTimeInterval(3000), defaults: defaults))
     }
 
     func testNeighborhoodNamesMatchAcrossSpellings() {
@@ -316,23 +375,6 @@ final class PushAskThrottleTests: XCTestCase {
         XCTAssertEqual(NeighborhoodService.databaseName(for: "Flatiron District"), "Flatiron")
         XCTAssertEqual(NeighborhoodService.databaseName(for: "flatiron district"), "Flatiron")
         XCTAssertEqual(NeighborhoodService.databaseName(for: "Chelsea"), "Chelsea")
-    }
-
-    func testAsksAfterAReplyAtMostOnceADayAndOnlyWhileUndetermined() {
-        let suite = "PushAskThrottleTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-
-        XCTAssertTrue(PushAskThrottle.shouldAskAfterReply(state: .undetermined, now: start, defaults: defaults))
-        XCTAssertFalse(PushAskThrottle.shouldAskAfterReply(state: .granted, now: start, defaults: defaults))
-        XCTAssertFalse(PushAskThrottle.shouldAskAfterReply(state: .denied, now: start, defaults: defaults))
-
-        PushAskThrottle.markAsked(now: start, defaults: defaults)
-        XCTAssertFalse(PushAskThrottle.shouldAskAfterReply(state: .undetermined,
-                                                           now: start.addingTimeInterval(3600), defaults: defaults))
-        XCTAssertTrue(PushAskThrottle.shouldAskAfterReply(state: .undetermined,
-                                                          now: start.addingTimeInterval(25 * 3600), defaults: defaults))
     }
 }
 

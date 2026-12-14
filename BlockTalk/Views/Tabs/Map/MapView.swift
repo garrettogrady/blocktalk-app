@@ -1165,6 +1165,7 @@ struct MapTabView: View {
             return
         }
         selectedNeighborhood = nil
+        appState.feedScope = .neighborhood
         appState.selectedTab = 0
     }
 

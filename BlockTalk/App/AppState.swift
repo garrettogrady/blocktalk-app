@@ -39,6 +39,9 @@ final class AppState {
         guard let p = physicalNeighborhood, let v = viewingNeighborhood else { return false }
         return NeighborhoodService.sameNeighborhood(p.name, v.name)
     }
+    /// What the Feed tab shows: the viewed neighborhood, or all of NYC. Starts on
+    /// the user's last choice.
+    var feedScope: FeedScope = FeedScope.remembered ?? .neighborhood
     /// Whether the initial neighborhood has been resolved (prevents resetting on tab switch)
     var hasResolvedInitialNeighborhood = false
     /// Selected tab index for cross-tab navigation

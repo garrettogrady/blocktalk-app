@@ -250,3 +250,53 @@ final class NotificationBannerTests: XCTestCase {
         XCTAssertNil(without.relatedReplyId)
     }
 }
+
+// MARK: - Feed scope (home / All NYC)
+
+final class FeedScopeTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func post(daysAgo: Double) -> Post {
+        Post(id: UUID(), userId: UUID(), neighborhoodId: UUID(), text: "x", isDailyPrompt: false,
+             score: 0, upvoteCount: 0, downvoteCount: 0, replyCount: 0, reportCount: 0,
+             status: .live, createdAt: now.addingTimeInterval(-daysAgo * 86_400))
+    }
+
+    func testANeighborhoodIsQuietWhenNothingIsFromTheLastWeek() {
+        XCTAssertTrue(FeedViewModel.isQuiet([], now: now))
+        XCTAssertTrue(FeedViewModel.isQuiet([post(daysAgo: 8), post(daysAgo: 40)], now: now))
+        XCTAssertFalse(FeedViewModel.isQuiet([post(daysAgo: 40), post(daysAgo: 2)], now: now))
+    }
+
+    func testRecentNeighborhoodsMoveToTheFrontWithoutDuplicates() {
+        var list = RecentNeighborhoods.adding("Astoria", to: [], home: "Lower East Side")
+        list = RecentNeighborhoods.adding("Williamsburg", to: list, home: "Lower East Side")
+        list = RecentNeighborhoods.adding("Astoria", to: list, home: "Lower East Side")
+        XCTAssertEqual(list, ["Astoria", "Williamsburg"])
+    }
+
+    func testHomeIsNeverListedAsRecentAndTheListIsCapped() {
+        XCTAssertEqual(RecentNeighborhoods.adding("Lower East Side", to: ["Astoria"], home: "Lower East Side"),
+                       ["Astoria"])
+        var list: [String] = []
+        for name in ["A", "B", "C", "D", "E", "F", "G"] {
+            list = RecentNeighborhoods.adding(name, to: list, home: nil)
+        }
+        XCTAssertEqual(list, ["G", "F", "E", "D", "C"])
+    }
+}
+
+final class DiscoverActiveListTests: XCTestCase {
+    private func hood(_ name: String, hoursAgo: Double?, now: Date) -> ActiveNeighborhood {
+        ActiveNeighborhood(id: UUID(), name: name, borough: "Queens", latestText: "",
+                           latestAt: hoursAgo.map { now.addingTimeInterval(-$0 * 3600) }, latestAuthorId: UUID())
+    }
+
+    func testActiveListIsNewestFirstAndCapped() {
+        let now = Date()
+        let pool = [hood("C", hoursAgo: 9, now: now), hood("A", hoursAgo: 1, now: now),
+                    hood("None", hoursAgo: nil, now: now), hood("B", hoursAgo: 3, now: now)]
+        XCTAssertEqual(DiscoverViewModel.activeList(pool).map(\.name), ["A", "B", "C", "None"])
+        XCTAssertEqual(DiscoverViewModel.activeList(pool, limit: 2).map(\.name), ["A", "B"])
+    }
+}
