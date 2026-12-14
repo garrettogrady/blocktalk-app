@@ -8,8 +8,13 @@ struct FeedView: View {
     @Environment(LocalContentStore.self) private var localContent
     @Environment(PinStore.self) private var pinStore
     @Environment(BlockStore.self) private var blockStore
+    @Environment(NeighborhoodCache.self) private var neighborhoodCache
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel = FeedViewModel()
+    /// Set when the app opened on All NYC because this neighborhood had nothing
+    /// recent; holds that neighborhood's name for the one-line explanation.
+    @State private var quietNote: String?
+    @State private var checkedQuiet = false
     @State private var showCompose = false
     @State private var showNeighborhoodPicker = false
     @State private var showPreFrame = false
@@ -29,6 +34,7 @@ struct FeedView: View {
     private var myPosts: [Post] {
         let warnings = localContent.posts.filter { $0.status != .live }
         let live: [Post] = {
+            if appState.feedScope == .city { return localContent.posts.filter { $0.status == .live } }
             guard let viewingId = appState.viewingNeighborhood?.id else { return [] }
             return localContent.posts(in: viewingId).filter { $0.status == .live }
         }()
@@ -68,7 +74,7 @@ struct FeedView: View {
                             DailyPromptCard(prompt: prompt, answerCount: viewModel.promptAnswerCount)
                         }
 
-                        // Location / neighborhood row
+                        // Home / All NYC switch, picker and search
                         locationRow
                             .padding(.horizontal, BTSpacing.lg)
                             // Symmetric top/bottom so the header band sits evenly
@@ -81,6 +87,8 @@ struct FeedView: View {
 
                         // Sort filter (single control)
                         SortFilter(sort: $viewModel.sort)
+                            // Search sits at the right end of the sort row.
+                            .overlay(alignment: .topTrailing) { searchButton }
                             .padding(.horizontal, BTSpacing.lg)
                             .padding(.top, BTSpacing.sm)
 
@@ -166,7 +174,9 @@ struct FeedView: View {
                                 Text("No posts yet")
                                     .font(BTFont.body(size: 15))
                                     .foregroundStyle(Color.btText3)
-                                Text("Be the first to post in this neighborhood.")
+                                Text(appState.feedScope == .city
+                                     ? "Be the first to post anywhere in the city."
+                                     : "Be the first to post in this neighborhood.")
                                     .font(BTFont.body(size: 13))
                                     .foregroundStyle(Color.btText3)
                             }
@@ -174,6 +184,10 @@ struct FeedView: View {
                         } else {
                             LazyVStack(spacing: 0) {
                                 ForEach(dbPosts) { post in
+                                    // In All NYC every post says where it is from.
+                                    if appState.feedScope == .city, let place = placeName(for: post) {
+                                        placeLabel(place)
+                                    }
                                     NavigationLink(value: post) {
                                         PostCard(post: post)
                                     }
@@ -213,7 +227,8 @@ struct FeedView: View {
                     } else {
                         locatingBar
                     }
-                } else if appState.canPostInViewing {
+                } else if appState.canPostInViewing || appState.feedScope == .city {
+                    // All NYC: you still post to the neighborhood you're standing in.
                     ComposeBarView {
                         showCompose = true
                     }
@@ -234,11 +249,19 @@ struct FeedView: View {
                 if !appState.hasResolvedInitialNeighborhood {
                     await resolveInitialNeighborhood()
                 }
+                #if DEBUG
+                // With -feedDemo, also pass -feedDemoPicker to open the list straight away.
+                if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoPicker") {
+                    showNeighborhoodPicker = true
+                }
+                #endif
                 // Sync viewModel with appState on appear
                 viewModel.viewingNeighborhood = appState.viewingNeighborhood
+                viewModel.scope = appState.feedScope
                 await viewModel.loadDailyPrompt()
                 if viewModel.posts.isEmpty {
                     await viewModel.loadPosts()
+                    openOnCityIfQuiet()
                 } else {
                     // Coming back (from a post, another tab): quietly catch up so
                     // reply counts and scores aren't frozen at the first load.
@@ -272,6 +295,16 @@ struct FeedView: View {
                     viewModel.viewingNeighborhood = newNeighborhood
                     Task { await viewModel.loadPosts() }
                 }
+                if let name = newNeighborhood?.name, appState.hasResolvedInitialNeighborhood {
+                    RecentNeighborhoods.record(name, home: homeHood?.name)
+                }
+            }
+            // Home / All NYC switch (also set by Discover and Map when they open a
+            // neighborhood's feed).
+            .onChange(of: appState.feedScope) { _, scope in
+                guard viewModel.scope != scope else { return }
+                viewModel.scope = scope
+                Task { await viewModel.loadPosts() }
             }
             // Sort change must re-query — the fetch reads the sort, but nothing
             // else triggers a reload when only the sort changes.
@@ -290,20 +323,24 @@ struct FeedView: View {
             }
             .fullScreenCover(isPresented: $showNeighborhoodPicker) {
                 NeighborhoodPickerView(
-                    currentValue: appState.viewingNeighborhood,
+                    currentValue: appState.feedScope == .city ? nil : appState.viewingNeighborhood,
                     title: "Viewing Neighborhood",
-                    confirmCta: { "View \($0)" }
+                    confirmCta: { "View \($0)" },
+                    shortcuts: .init(homeName: homeHood?.name, hereName: appState.physicalNeighborhood?.name, recentNames: RecentNeighborhoods.load(),
+                                     onPickCity: { setScope(.city) })
                 ) { neighborhood in
-                    appState.viewingNeighborhood = neighborhood
-                    viewModel.viewingNeighborhood = neighborhood
-                    Task { await viewModel.loadPosts() }
+                    show(neighborhood)
                 }
             }
             .sheet(isPresented: $showPreFrame) {
                 LocationPreFrameSheet()
             }
             .fullScreenCover(isPresented: $showSearch) {
-                SearchView(scope: .neighborhood, neighborhood: appState.viewingNeighborhood)
+                if appState.feedScope == .city {
+                    SearchView(scope: .global)
+                } else {
+                    SearchView(scope: .neighborhood, neighborhood: appState.viewingNeighborhood)
+                }
             }
         }
     }
@@ -352,6 +389,7 @@ struct FeedView: View {
     /// note lives under the VIEWING dropdown (see locationRow).
     private var isBrowsingElsewhere: Bool {
         locationService.permissionState == .granted
+            && appState.feedScope == .neighborhood
             && appState.physicalNeighborhood != nil
             && appState.viewingNeighborhood != nil
             && !appState.canPostInViewing
@@ -443,55 +481,47 @@ struct FeedView: View {
 
     private var locationRow: some View {
         VStack(alignment: .leading, spacing: BTSpacing.sm) {
-            HStack(spacing: BTSpacing.sm) {
+            scopeSwitch
+
+            // Viewing a neighborhood that is not home: say where. Tapping the
+            // line opens the list; the home button above is the way back.
+            if let other = browsedNeighborhood {
                 Button {
                     showNeighborhoodPicker = true
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("VIEWING")
-                            .font(BTFont.mono(size: 10))
-                            .foregroundStyle(Color.btText3)
-
-                        HStack(spacing: BTSpacing.sm) {
-                            // 🏠 only when viewing == home neighborhood
-                            if isViewingHome {
-                                Image(systemName: "house.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.btHouse)
-                            }
-
-                            Text(appState.viewingNeighborhood?.name ?? "Locating...")
-                                .font(BTFont.display(size: 18))
-                                .foregroundStyle(Color.btText)
-
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.btText3)
-                        }
+                    HStack(spacing: 5) {
+                        (Text("Viewing ").foregroundStyle(Color.btText2)
+                         + Text(other.name).font(BTFont.bodySemibold(size: 13)))
+                            .font(BTFont.body(size: 13))
+                            .foregroundStyle(Color.btText)
+                            .lineLimit(1)
+                        Spacer(minLength: BTSpacing.sm)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // xs (not sm) so this block is 38pt tall — the same height
-                    // as the search button beside it, so the two align cleanly.
-                    .padding(.vertical, BTSpacing.xs)
+                    .padding(.leading, BTSpacing.md + 3)
+                    .padding(.trailing, BTSpacing.md)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.btSurface)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.btLime).frame(width: 3) }
+                    .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Viewing \(other.name). Choose another neighborhood")
+            }
 
-                // 38×38 within-neighborhood search
-                Button {
-                    showSearch = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color.btText2)
-                        .frame(width: 38, height: 38)
-                        .background(Color.btSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: BTRadius.md)
-                                .stroke(Color.btLine, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
-                }
-                .buttonStyle(.plain)
+            // Opened on All NYC because the neighborhood had nothing recent.
+            if appState.feedScope == .city, let quiet = quietNote {
+                Text("\(quiet) is quiet right now. Here's the rest of the city.")
+                    .font(BTFont.body(size: 12.5))
+                    .foregroundStyle(Color.btText2)
+                    .padding(.horizontal, BTSpacing.md)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.btSurface)
+                    .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
             }
 
             // Browsing a block you're not in — a distinct, tappable control that
@@ -533,6 +563,159 @@ struct FeedView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    // MARK: - Home / All NYC switch
+
+    private struct ScopeSegment: Identifiable {
+        let id: String
+        let title: String
+        var icon: String?
+        let isOn: Bool
+        let action: () -> Void
+    }
+
+    /// The user's home neighborhood, from app state or (if that hasn't been
+    /// resolved yet) looked up from their profile.
+    private var homeHood: Neighborhood? {
+        if let home = appState.homeNeighborhood { return home }
+        guard let id = appState.currentUser?.homeNeighborhoodId else { return nil }
+        return neighborhoodCache.neighborhood(id: id)
+    }
+
+    private func same(_ a: Neighborhood?, _ b: Neighborhood?) -> Bool {
+        guard let a, let b else { return false }
+        return NeighborhoodService.sameNeighborhood(a.name, b.name)
+    }
+
+    /// Home and All NYC only. Any other neighborhood being viewed shows on the
+    /// "Viewing" line under the bar, so the bar never changes shape.
+    private var scopeSegments: [ScopeSegment] {
+        let inHood = appState.feedScope == .neighborhood
+        let viewing = appState.viewingNeighborhood
+        var out: [ScopeSegment] = []
+        if let home = homeHood {
+            out.append(.init(id: "home", title: home.name, icon: nil,
+                             isOn: inHood && same(viewing, home)) { show(home) })
+        }
+        if homeHood == nil, viewing == nil {
+            out.append(.init(id: "locating", title: "Locating...", icon: nil, isOn: false) {})
+        }
+        out.append(.init(id: "city", title: "All NYC", icon: nil,
+                         isOn: appState.feedScope == .city) { setScope(.city) })
+        return out
+    }
+
+    /// The neighborhood on screen when it is neither home nor All NYC.
+    private var browsedNeighborhood: Neighborhood? {
+        guard appState.feedScope == .neighborhood, homeHood != nil,
+              let viewing = appState.viewingNeighborhood, !same(viewing, homeHood) else { return nil }
+        return viewing
+    }
+
+    /// Search for whatever is on screen, on the sort row.
+    private var searchButton: some View {
+        Button {
+            showSearch = true
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.btText2)
+                .frame(width: 40, height: 32)
+                .background(Color.btSurface)
+                .overlay(Capsule().stroke(Color.btLine, lineWidth: 1))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Search")
+    }
+
+    private var scopeSwitch: some View {
+        HStack(spacing: 3) {
+            ForEach(scopeSegments) { seg in
+                Button(action: seg.action) {
+                    HStack(spacing: 4) {
+                        if let icon = seg.icon {
+                            Image(systemName: icon).font(.system(size: 10))
+                        }
+                        Text(seg.title)
+                            .font(BTFont.bodySemibold(size: 13))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(seg.isOn ? Color.btOnAccent : Color.btText2)
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 32)
+                    .background(seg.isOn ? Color.btLime : Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(seg.isOn ? .isSelected : [])
+            }
+            // Everywhere else: the full list.
+            Button {
+                showNeighborhoodPicker = true
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.btText2)
+                    .frame(width: 30, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Choose another neighborhood")
+        }
+        .padding(3)
+        .frame(maxWidth: .infinity)
+        .background(Color.btSurface)
+        .overlay(RoundedRectangle(cornerRadius: BTRadius.md + 2).stroke(Color.btLine, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BTRadius.md + 2))
+    }
+
+    /// Switch to one neighborhood's feed.
+    private func show(_ neighborhood: Neighborhood) {
+        appState.viewingNeighborhood = neighborhood
+        setScope(.neighborhood)
+    }
+
+    /// A choice the user made: remember it for next launch.
+    private func setScope(_ scope: FeedScope) {
+        quietNote = nil
+        UserDefaults.standard.set(scope.rawValue, forKey: FeedScope.defaultsKey)
+        appState.feedScope = scope
+    }
+
+    /// First load only, and only for someone who has never picked a scope: if the
+    /// neighborhood has nothing from the last week, open on All NYC and say why.
+    private func openOnCityIfQuiet() {
+        guard !checkedQuiet else { return }
+        checkedQuiet = true
+        guard FeedScope.remembered == nil, appState.feedScope == .neighborhood,
+              viewModel.error == nil, let name = appState.viewingNeighborhood?.name,
+              FeedViewModel.isQuiet(viewModel.posts) else { return }
+        quietNote = name
+        appState.feedScope = .city
+    }
+
+    private func placeName(for post: Post) -> String? {
+        if let n = neighborhoodCache.neighborhood(id: post.neighborhoodId) { return n.name }
+        #if DEBUG
+        if FeedDemo.isOn { return FeedDemo.neighborhood(id: post.neighborhoodId)?.name }
+        #endif
+        return nil
+    }
+
+    private func placeLabel(_ name: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "mappin").font(.system(size: 9, weight: .semibold))
+            Text(name.uppercased()).font(BTFont.monoBold(size: 10)).tracking(0.6)
+        }
+        .foregroundStyle(Color.btLime)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, BTSpacing.lg)
+        .padding(.top, BTSpacing.md)
     }
 
     // MARK: - Helpers
@@ -586,5 +769,6 @@ struct FeedView: View {
         .environment(AppState())
         .environment(LocationService())
         .environment(EnrollmentStore())
+        .environment(NeighborhoodCache())
         .preferredColorScheme(.dark)
 }

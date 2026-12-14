@@ -10,9 +10,8 @@ struct DiscoverView: View {
 
     private let boroughs = ["Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island"]
 
-    private var filteredTrending: [Post] {
-        viewModel.trendingPosts.filter { !blockStore.isBlocked($0.userId) }
-    }
+    private var boroughPosts: [Post] { viewModel.boroughCards.flatMap(\.posts) }
+    private var nothingLoaded: Bool { viewModel.boroughCards.isEmpty && viewModel.activePool.isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -52,14 +51,14 @@ struct DiscoverView: View {
 
                     // Content — loading / error / sections (a failed load must
                     // not read as an empty Discover).
-                    if viewModel.isLoading && viewModel.trendingPosts.isEmpty {
+                    if viewModel.isLoading && nothingLoaded {
                         ProgressView()
                             .tint(Color.btText3)
                             .frame(maxWidth: .infinity)
                             .padding(.top, BTSpacing.xxxl)
-                    } else if viewModel.error != nil && viewModel.trendingPosts.isEmpty {
+                    } else if viewModel.error != nil && nothingLoaded {
                         LoadErrorView { Task { await viewModel.load() } }
-                    } else if viewModel.trendingPosts.isEmpty && viewModel.boroughCards.isEmpty && viewModel.activePool.isEmpty {
+                    } else if nothingLoaded {
                         // Nothing anywhere yet — a proper empty state beats three bare
                         // section headers with nothing under them.
                         VStack(spacing: BTSpacing.md) {
@@ -76,9 +75,47 @@ struct DiscoverView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, BTSpacing.xxxl)
                     } else {
-                    // Top by Borough — above the feed so it's always reachable
-                    // (the paginated feed below grows downward and would otherwise
-                    // bury these). [Reorder: git revert this commit for the old order.]
+                    // One recently active neighborhood, with a dice button that
+                    // rolls another. Hidden when nowhere has posts yet.
+                    if let featured = viewModel.featured {
+                        VStack(alignment: .leading, spacing: BTSpacing.md) {
+                            BTIconLabel(icon: .dice, title: "Somewhere else", iconSize: 17, spacing: 7, iconColor: .btLime)
+                                .font(BTFont.bodyBold(size: 16))
+                                .foregroundStyle(Color.btText)
+                                .padding(.horizontal, BTSpacing.lg)
+
+                            somewhereElseCard(featured)
+                                .padding(.horizontal, BTSpacing.lg)
+                        }
+                    }
+
+                    // Active now: where people are posting. Each row opens that
+                    // neighborhood on the Feed tab. (Every post in the city is on
+                    // Feed's "All NYC" button, so there is no city list here.)
+                    if !activeRows.isEmpty {
+                        VStack(alignment: .leading, spacing: BTSpacing.sm) {
+                            BTIconLabel(icon: .flame, title: "Active now", iconSize: 17, spacing: 7, iconColor: .btLime)
+                                .font(BTFont.bodyBold(size: 16))
+                                .foregroundStyle(Color.btText)
+                                .padding(.horizontal, BTSpacing.lg)
+
+                            VStack(spacing: 0) {
+                                ForEach(activeRows) { n in
+                                    activeRow(n)
+                                    if n.id != activeRows.last?.id {
+                                        Rectangle().fill(Color.btLine).frame(height: 1)
+                                    }
+                                }
+                            }
+                            .background(Color.btSurface)
+                            .cornerRadius(BTRadius.md)
+                            .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
+                            .padding(.horizontal, BTSpacing.lg)
+                        }
+                    }
+
+                    // Top by Borough: the best post from each.
+                    if !viewModel.boroughCards.isEmpty {
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
                         BTIconLabel(icon: .map, title: "Top by Borough", iconSize: 17, spacing: 7, iconColor: .btLime)
                             .font(BTFont.bodyBold(size: 16))
@@ -94,88 +131,6 @@ struct DiscoverView: View {
                             .padding(.horizontal, BTSpacing.lg)
                         }
                     }
-
-                    // One recently active neighborhood, with a dice button that
-                    // rolls another. Hidden when nowhere has posts yet.
-                    if let featured = viewModel.featured {
-                        VStack(alignment: .leading, spacing: BTSpacing.md) {
-                            BTIconLabel(icon: .dice, title: "Somewhere else", iconSize: 17, spacing: 7, iconColor: .btLime)
-                                .font(BTFont.bodyBold(size: 16))
-                                .foregroundStyle(Color.btText)
-                                .padding(.horizontal, BTSpacing.lg)
-
-                            somewhereElseCard(featured)
-                                .padding(.horizontal, BTSpacing.lg)
-                        }
-                    }
-
-                    // City-wide feed — LAST, so its "Load more" growth extends the
-                    // bottom of the page instead of pushing the sections above away.
-                    VStack(alignment: .leading, spacing: BTSpacing.md) {
-                        HStack {
-                            BTIconLabel(icon: .flame, title: "All of NYC", iconSize: 17, spacing: 7, iconColor: .btLime)
-                                .font(BTFont.bodyBold(size: 16))
-                                .foregroundStyle(Color.btText)
-                            Spacer()
-                        }
-                        .padding(.horizontal, BTSpacing.lg)
-
-                        // Sort control (Most Liked / Newest / …) — reloads the feed.
-                        SortFilter(sort: $viewModel.sort)
-                            .padding(.horizontal, BTSpacing.lg)
-
-                        // The top post gets the featured treatment only when sorted
-                        // by "top" (Most Liked); other sorts read as a flat list.
-                        if viewModel.sort == .mostLiked, let topPost = filteredTrending.first {
-                            NavigationLink(value: topPost) {
-                                TrendingCard(post: topPost)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, BTSpacing.lg)
-
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(filteredTrending.dropFirst())) { post in
-                                    postRow(post)
-                                }
-                            }
-                        } else {
-                            LazyVStack(spacing: 0) {
-                                ForEach(filteredTrending) { post in
-                                    postRow(post)
-                                }
-                            }
-                        }
-
-                        // Load more — appends the next page at the very bottom.
-                        if viewModel.canLoadMore {
-                            Button {
-                                Task {
-                                    await viewModel.loadMore()
-                                    await pinStore.ensureLoaded(for: viewModel.trendingPosts)
-                                }
-                            } label: {
-                                HStack(spacing: BTSpacing.sm) {
-                                    if viewModel.isLoadingMore {
-                                        ProgressView().tint(Color.btText3)
-                                    } else {
-                                        Text("Load more")
-                                            .font(BTFont.bodySemibold(size: 14))
-                                        Image(systemName: "arrow.down")
-                                            .font(.system(size: 12, weight: .semibold))
-                                    }
-                                }
-                                .foregroundStyle(Color.btText)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, BTSpacing.md)
-                                .background(Color.btSurface)
-                                .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(viewModel.isLoadingMore)
-                            .padding(.horizontal, BTSpacing.lg)
-                            .padding(.top, BTSpacing.sm)
-                        }
                     }
                     }
 
@@ -188,7 +143,7 @@ struct DiscoverView: View {
                 // would cancel the requests and show a load error.
                 await Task {
                     await viewModel.load()
-                    await pinStore.ensureLoaded(for: viewModel.trendingPosts)
+                    await pinStore.ensureLoaded(for: boroughPosts)
                 }.value
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -200,27 +155,43 @@ struct DiscoverView: View {
             }
             .task {
                 await viewModel.load()
-                await pinStore.ensureLoaded(for: viewModel.trendingPosts)
-            }
-            // Changing the sort re-fetches just the city-wide feed.
-            .onChange(of: viewModel.sort) {
-                Task {
-                    await viewModel.reloadTrending()
-                    await pinStore.ensureLoaded(for: viewModel.trendingPosts)
-                }
+                await pinStore.ensureLoaded(for: boroughPosts)
             }
         }
     }
 
-    /// One post in the city-wide feed — tappable into its detail.
-    private func postRow(_ post: Post) -> some View {
-        Group {
-            NavigationLink(value: post) {
-                PostCard(post: post)
+    private var activeRows: [ActiveNeighborhood] { DiscoverViewModel.activeList(viewModel.activePool) }
+
+    /// One neighborhood in "Active now": its name, borough, and how long ago
+    /// someone last posted there. Opens that feed.
+    private func activeRow(_ n: ActiveNeighborhood) -> some View {
+        Button {
+            openNeighborhoodFeed(n)
+        } label: {
+            HStack(spacing: BTSpacing.sm) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(n.name)
+                        .font(BTFont.bodyMedium(size: 14))
+                        .foregroundStyle(Color.btText)
+                        .lineLimit(1)
+                    Text(n.borough.uppercased())
+                        .font(BTFont.mono(size: 10)).tracking(0.4)
+                        .foregroundStyle(Color.btText3)
+                }
+                Spacer(minLength: BTSpacing.sm)
+                if let at = n.latestAt {
+                    Text("LAST POST \(RelativeTime.long(since: at).uppercased())")
+                        .font(BTFont.mono(size: 10)).tracking(0.4)
+                        .foregroundStyle(Color.btText3)
+                        .lineLimit(1)
+                }
             }
-            .buttonStyle(.plain)
-            Divider().background(Color.btLine)
+            .padding(.horizontal, BTSpacing.md)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens this neighborhood's feed")
     }
 
     /// The randomizer card: where it is, how many are talking, one line from
@@ -304,6 +275,7 @@ struct DiscoverView: View {
                 borough: entry?.borough ?? n.borough.capitalized
             )
         }
+        appState.feedScope = .neighborhood
         appState.selectedTab = 0
     }
 }

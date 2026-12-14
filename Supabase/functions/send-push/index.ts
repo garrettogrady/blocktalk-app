@@ -218,11 +218,20 @@ Deno.serve(async () => {
       continue;
     }
 
+    // The number on the app icon: everything unread in the person's list.
+    // The app clears it when opened.
+    const { count: unread } = await sb
+      .from("notifications")
+      .select("*", { count: "exact", head: true })
+      .eq("user_id", item.user_id)
+      .eq("unread", true);
+
     // Build APNs payload
     const payload = {
       aps: {
         alert: { title: item.title, body: item.body },
         sound: "default",
+        badge: Math.max(unread ?? 0, 1),
         "thread-id": item.post_id ? `post-${item.post_id}` : undefined,
       },
       post_id: item.post_id,

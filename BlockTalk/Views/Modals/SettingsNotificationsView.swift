@@ -14,13 +14,57 @@ struct SettingsNotificationsView: View {
     @AppStorage("notif_moderation") private var moderationEnabled = true
 
     @State private var loaded = false
+    @State private var showPushAsk = false
+
+    /// Whether this phone will actually deliver a push. While it won't, every
+    /// switch shows off (whatever is saved), and tapping one starts the ask.
+    private var deviceOn: Bool { pushManager.permissionState == .granted }
+
+    /// A switch that reads off while the phone has push off. The saved choice
+    /// underneath is untouched, so it comes back when push is turned on.
+    private func gated(_ saved: Binding<Bool>) -> Binding<Bool> {
+        Binding(
+            get: { deviceOn && saved.wrappedValue },
+            set: { newValue in
+                if deviceOn { saved.wrappedValue = newValue } else { showPushAsk = true }
+            }
+        )
+    }
     private let service = NotificationPreferencesService()
 
     var body: some View {
         List {
+            if !deviceOn {
+                Section {
+                    HStack(spacing: BTSpacing.md) {
+                        Image(systemName: "bell.slash")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.btWarn)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Push is off on this phone")
+                                .font(BTFont.bodySemibold(size: 13)).foregroundStyle(Color.btText)
+                            Text("Turn it on to use these switches.")
+                                .font(BTFont.body(size: 12)).foregroundStyle(Color.btText2)
+                        }
+                        Spacer(minLength: 0)
+                        Button(pushManager.permissionState == .denied ? "Settings" : "Turn on") {
+                            showPushAsk = true
+                        }
+                        .font(BTFont.bodyBold(size: 12))
+                        .foregroundStyle(Color.btOnAccent)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Color.btLime)
+                        .clipShape(Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+                .listRowBackground(Color.btWarn.opacity(0.08))
+            }
+
             // Master switch
             Section {
-                Toggle(isOn: $masterEnabled) {
+                Toggle(isOn: gated($masterEnabled)) {
                     Text("Enable Notifications")
                         .font(BTFont.bodyMedium(size: 15))
                         .foregroundStyle(Color.btText)
@@ -30,10 +74,10 @@ struct SettingsNotificationsView: View {
             .listRowBackground(Color.btSurface)
             .listRowSeparatorTint(Color.btLine)
 
-            if masterEnabled {
+            if masterEnabled || !deviceOn {
                 // For Your Posts
                 Section {
-                    Toggle(isOn: $repliesEnabled) {
+                    Toggle(isOn: gated($repliesEnabled)) {
                         VStack(alignment: .leading, spacing: BTSpacing.xs) {
                             Text("Replies")
                                 .font(BTFont.bodyMedium(size: 15))
@@ -45,7 +89,7 @@ struct SettingsNotificationsView: View {
                     }
                     .tint(Color.btLime)
 
-                    Toggle(isOn: $votesEnabled) {
+                    Toggle(isOn: gated($votesEnabled)) {
                         VStack(alignment: .leading, spacing: BTSpacing.xs) {
                             Text("Upvotes")
                                 .font(BTFont.bodyMedium(size: 15))
@@ -66,7 +110,7 @@ struct SettingsNotificationsView: View {
 
                 // For Posts You Follow
                 Section {
-                    Toggle(isOn: $repliedToEnabled) {
+                    Toggle(isOn: gated($repliedToEnabled)) {
                         VStack(alignment: .leading, spacing: BTSpacing.xs) {
                             Text("Replied-to")
                                 .font(BTFont.bodyMedium(size: 15))
@@ -78,7 +122,7 @@ struct SettingsNotificationsView: View {
                     }
                     .tint(Color.btLime)
 
-                    Toggle(isOn: $manuallyFollowed) {
+                    Toggle(isOn: gated($manuallyFollowed)) {
                         VStack(alignment: .leading, spacing: BTSpacing.xs) {
                             Text("Manually followed")
                                 .font(BTFont.bodyMedium(size: 15))
@@ -99,19 +143,19 @@ struct SettingsNotificationsView: View {
 
                 // For Your Account
                 Section {
-                    Toggle(isOn: $dailyPromptEnabled) {
+                    Toggle(isOn: gated($dailyPromptEnabled)) {
                         VStack(alignment: .leading, spacing: BTSpacing.xs) {
                             Text("Weekly prompt")
                                 .font(BTFont.bodyMedium(size: 15))
                                 .foregroundStyle(Color.btText)
-                            Text("Sundays at 6pm, when a new prompt goes live")
+                            Text("When a new prompt goes live")
                                 .font(BTFont.body(size: 12))
                                 .foregroundStyle(Color.btText3)
                         }
                     }
                     .tint(Color.btLime)
 
-                    Toggle(isOn: $authorityEnabled) {
+                    Toggle(isOn: gated($authorityEnabled)) {
                         VStack(alignment: .leading, spacing: BTSpacing.xs) {
                             Text("Level ups")
                                 .font(BTFont.bodyMedium(size: 15))
@@ -157,6 +201,7 @@ struct SettingsNotificationsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task { await loadFromServer() }
+        .sheet(isPresented: $showPushAsk) { PushPermissionSheet(general: true) }
         .onChange(of: masterEnabled) { _, _ in debounceSave() }
         .onChange(of: repliesEnabled) { _, _ in debounceSave() }
         .onChange(of: repliedToEnabled) { _, _ in debounceSave() }

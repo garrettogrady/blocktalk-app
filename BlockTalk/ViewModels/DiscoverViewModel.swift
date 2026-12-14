@@ -21,7 +21,6 @@ struct ActiveNeighborhood: Identifiable, Equatable {
 
 @Observable
 final class DiscoverViewModel {
-    var trendingPosts: [Post] = []
     var boroughCards: [BoroughCardData] = []
     /// Neighborhoods the randomizer may land on: ones with recent activity, so
     /// a roll never opens a dead feed.
@@ -32,70 +31,33 @@ final class DiscoverViewModel {
     /// case the card shows no count (never a false "0 talking").
     var featuredTalking: Int?
     var isLoading = false
-    var isLoadingMore = false
-    var canLoadMore = true
     var error: String?
-    /// Sort for the city-wide feed. Defaults to Newest so there is always
-    /// something new at the top; Most Liked and the rest are one tap away in the
-    /// same control as the feed.
-    var sort: PostSort = .newest
 
     private let postService = PostService()
-    private let pageSize = 15
-    /// Bumped on every first-page load; a page that finishes for an older
-    /// generation (sort changed mid-flight) is dropped instead of appended.
-    private var generation = 0
 
+    /// Every post in the city now lives on the Feed tab's "All NYC" button, so
+    /// Discover is about places: one to try, the ones talking now, and the top
+    /// post per borough.
     func load() async {
         isLoading = true
         error = nil
         defer { isLoading = false }
 
-        await loadFirstPage()
+        #if DEBUG
+        if FeedDemo.isOn {
+            activePool = FeedDemo.active
+            boroughCards = FeedDemo.boroughCards
+            if featured == nil { featured = Self.nextPick(from: activePool, excluding: nil) }
+            return
+        }
+        #endif
         await loadBoroughCards()
         await loadRandomNeighborhoods()
     }
 
-    // MARK: - City-wide feed (paginated)
-
-    /// First page of the city-wide feed (also used on pull-to-refresh + sort change).
-    func loadFirstPage() async {
-        generation += 1
-        let mine = generation
-        do {
-            let first = try await postService.fetchCityWide(sort: sort, offset: 0, pageSize: pageSize)
-            guard mine == generation else { return }
-            trendingPosts = first
-            canLoadMore = first.count == pageSize   // a full page => there may be more
-        } catch {
-            self.error = error.localizedDescription
-            print("Discover: failed to load city-wide feed — \(error)")
-        }
-    }
-
-    /// Append the next page — the "Load more" button. Loads forever, a page at a time.
-    func loadMore() async {
-        guard canLoadMore, !isLoadingMore, !isLoading else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        let mine = generation
-        do {
-            let next = try await postService.fetchCityWide(
-                sort: sort, offset: trendingPosts.count, pageSize: pageSize)
-            guard mine == generation else { return }
-            // Guard against dupes if new posts shifted the window between pages.
-            let existing = Set(trendingPosts.map(\.id))
-            trendingPosts += next.filter { !existing.contains($0.id) }
-            canLoadMore = next.count == pageSize
-        } catch {
-            print("Discover: failed to load more — \(error)")
-        }
-    }
-
-    /// Re-fetch from page 1 when the sort changes.
-    func reloadTrending() async {
-        canLoadMore = true
-        await loadFirstPage()
+    /// The "Active now" list: most recently posted-in first.
+    static func activeList(_ pool: [ActiveNeighborhood], limit: Int = 4) -> [ActiveNeighborhood] {
+        Array(pool.sorted { ($0.latestAt ?? .distantPast) > ($1.latestAt ?? .distantPast) }.prefix(limit))
     }
 
     // MARK: - Top by Borough
@@ -133,6 +95,7 @@ final class DiscoverViewModel {
         } catch {
             print("Discover: failed to load active neighborhoods: \(error)")
             activePool = []
+            self.error = error.localizedDescription
         }
         roll()
     }
@@ -142,6 +105,9 @@ final class DiscoverViewModel {
         featured = Self.nextPick(from: activePool, excluding: featured)
         featuredTalking = nil
         guard let picked = featured else { return }
+        #if DEBUG
+        if FeedDemo.isOn { return }
+        #endif
         Task {
             do {
                 let count: Int = try await supabase
