@@ -334,15 +334,15 @@ struct PostCard: View {
         .sheet(isPresented: $showPushAsk) {
             PushPermissionSheet()
         }
-        .alert("Notifications are off", isPresented: $showSettingsAlert) {
+        .alert("Push notifications are off", isPresented: $showSettingsAlert) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Not now", role: .cancel) {}
         } message: {
-            Text("Turn on notifications in Settings to get replies on this post.")
+            Text("You're following this post and will see replies in the app. Turn on push notifications in Settings to hear about them when the app is closed.")
         }
         .sheet(isPresented: $showEdit) {
             EditTextSheet(title: "Edit post", limit: ComposeViewModel.postLimit, original: shown.text,
@@ -646,7 +646,7 @@ struct PostCard: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             enrollments.unenroll(userId: userId, postId: post.id)
             Analytics.bellEnrolled(enrolled: false)
-            showToast("Notifications off for this post.", icon: "bell.slash")
+            showToast(FollowToast.unfollowed, icon: "bell.slash")
             return
         }
 
@@ -663,7 +663,9 @@ struct PostCard: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         enrollments.enroll(userId: userId, postId: post.id)
         Analytics.bellEnrolled(enrolled: true)
-        showToast("Notifications on. We'll let you know about new replies.", icon: "bell.fill")
+        showToast(FollowToast.followed(phone: pushManager.permissionState,
+                                       inAppPush: NotificationPrefsCache.followedPostsPush()),
+                  icon: "bell.fill")
     }
 
     private func showToast(_ message: String, icon: String) {

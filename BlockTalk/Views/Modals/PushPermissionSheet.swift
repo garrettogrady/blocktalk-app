@@ -13,8 +13,8 @@ struct PushPermissionSheet: View {
     @State private var refused = pushManager.permissionState == .denied
 
     private var title: String {
-        if refused { return "Notifications are off\non this phone" }
-        return general ? "Turn on\nnotifications?" : "Want to know when\npeople reply?"
+        if refused { return "Push notifications are off\non this phone" }
+        return general ? "Turn on push\nnotifications?" : "Want to know when\npeople reply?"
     }
 
     private var detail: String {
@@ -122,10 +122,16 @@ struct PushPermissionSheet: View {
 /// nothing once notifications are allowed.
 struct PushNudgeRow: View {
     @Environment(\.openURL) private var openURL
+    @Environment(AppState.self) private var appState
     @State private var showAsk = false
+    /// BlockTalk's own master switch, as last seen on this phone.
+    @AppStorage("notif_master") private var masterOn = true
 
     var body: some View {
-        if pushManager.permissionState != .granted {
+        let phoneOn = pushManager.permissionState == .granted
+        // Two ways push can be off: the phone refuses it, or the person turned
+        // off BlockTalk's own switch. Either way they only hear inside the app.
+        if !phoneOn || !masterOn {
             let denied = pushManager.permissionState == .denied
             HStack(spacing: BTSpacing.md) {
                 Image(systemName: "bell.slash")
@@ -133,20 +139,26 @@ struct PushNudgeRow: View {
                     .foregroundStyle(Color.btWarn)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Push is off")
+                    Text("Push notifications are off")
                         .font(BTFont.bodySemibold(size: 13)).foregroundStyle(Color.btText)
-                    Text(denied
-                         ? "Turn it on in Settings to hear about replies when the app is closed."
+                    Text(!phoneOn && denied
+                         ? "Turn them on in Settings to hear about replies when the app is closed."
                          : "You'll only see replies when you open the app.")
                         .font(BTFont.body(size: 12)).foregroundStyle(Color.btText2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Button(denied ? "Settings" : "Turn on") {
-                    if denied {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    } else {
-                        showAsk = true
+                Button(!phoneOn && denied ? "Settings" : "Turn on") {
+                    if !phoneOn {
+                        if denied {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        } else {
+                            showAsk = true
+                        }
+                    } else if let userId = appState.currentUser?.id {
+                        // The phone allows push; only BlockTalk's switch is off.
+                        masterOn = true
+                        Task { await NotificationPrefsCache.turnMasterOn(userId: userId) }
                     }
                 }
                 .font(BTFont.bodyBold(size: 12))
@@ -166,6 +178,23 @@ struct PushNudgeRow: View {
     }
 }
 
+/// What the bell says after you follow a post. It must match what will really
+/// happen: following always shows replies inside the app, but a push needs the
+/// phone's permission AND BlockTalk's own switches.
+enum FollowToast {
+    static func followed(phone: PushPermissionState, inAppPush: Bool) -> String {
+        switch phone {
+        case .undetermined: return "Following this post."
+        case .denied: return "Following. You'll see replies in the app only."
+        case .granted:
+            return inAppPush ? "Following. We'll notify you about new replies."
+                             : "Following. You'll see replies in the app only."
+        }
+    }
+
+    static let unfollowed = "Unfollowed. No more updates from this post."
+}
+
 /// One rule for when the app offers to turn on push.
 ///
 /// Moments: right after a post, a reply or a vote, and when the app opens from
@@ -179,7 +208,7 @@ struct PushNudgeRow: View {
 /// It applies whether iOS has never been asked (the sheet leads to the iPhone
 /// pop-up) or the person refused the pop-up (the sheet leads to Settings), and
 /// stops for good once push is on. Tapping a bell always asks, because the
-/// person has just said they want to be notified. The "Push is off" row on the
+/// person has just said they want to be notified. The "Push notifications are off" row on the
 /// You tab is always there.
 enum PushAskThrottle {
     enum Trigger { case post, reply, vote, bell, open }

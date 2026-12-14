@@ -378,6 +378,32 @@ final class PushAskThrottleTests: XCTestCase {
     }
 }
 
+final class FollowToastTests: XCTestCase {
+    func testBellNeverClaimsAPushThatWillNotCome() {
+        XCTAssertEqual(FollowToast.followed(phone: .granted, inAppPush: true),
+                       "Following. We'll notify you about new replies.")
+        for (phone, inApp) in [(PushPermissionState.granted, false), (.denied, true), (.denied, false),
+                               (.undetermined, true), (.undetermined, false)] {
+            XCTAssertFalse(FollowToast.followed(phone: phone, inAppPush: inApp).contains("notify"),
+                           "\(phone) \(inApp)")
+        }
+    }
+
+    func testInAppSwitchesDefaultOnAndClearAtSignOut() {
+        let suite = "FollowToastTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(NotificationPrefsCache.followedPostsPush(defaults: defaults))
+        defaults.set(false, forKey: "notif_manuallyFollowed")
+        XCTAssertFalse(NotificationPrefsCache.followedPostsPush(defaults: defaults))
+        XCTAssertTrue(NotificationPrefsCache.masterOn(defaults: defaults))
+        defaults.set(false, forKey: "notif_master")
+        XCTAssertFalse(NotificationPrefsCache.masterOn(defaults: defaults))
+        NotificationPrefsCache.reset(defaults: defaults)
+        XCTAssertTrue(NotificationPrefsCache.followedPostsPush(defaults: defaults))
+    }
+}
+
 final class AddedPhotoTests: XCTestCase {
     func testAPhotoAddedThisSessionShowsOnThePostButNeverReplacesOne() {
         let store = ContentEditStore()

@@ -41,7 +41,7 @@ struct SettingsNotificationsView: View {
                             .font(.system(size: 15))
                             .foregroundStyle(Color.btWarn)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Push is off on this phone")
+                            Text("Push notifications are off on this phone")
                                 .font(BTFont.bodySemibold(size: 13)).foregroundStyle(Color.btText)
                             Text("Turn it on to use these switches.")
                                 .font(BTFont.body(size: 12)).foregroundStyle(Color.btText2)
@@ -65,11 +65,15 @@ struct SettingsNotificationsView: View {
             // Master switch
             Section {
                 Toggle(isOn: gated($masterEnabled)) {
-                    Text("Enable Notifications")
+                    Text("Push notifications")
                         .font(BTFont.bodyMedium(size: 15))
                         .foregroundStyle(Color.btText)
                 }
                 .tint(Color.btLime)
+            } footer: {
+                Text("These switches control push notifications. You'll still see everything inside the app.")
+                    .font(BTFont.body(size: 12))
+                    .foregroundStyle(Color.btText3)
             }
             .listRowBackground(Color.btSurface)
             .listRowSeparatorTint(Color.btLine)
@@ -245,6 +249,58 @@ struct SettingsNotificationsView: View {
             )
             try? await service.upsert(prefs)
         }
+    }
+}
+
+/// The in-app push switches, as last seen on this phone. Lets the bell and the
+/// You tab tell the truth without a network call. Synced at sign-in and whenever
+/// the switches screen loads or saves; cleared at sign-out so the next account
+/// on this phone does not inherit them.
+enum NotificationPrefsCache {
+    private static let keys = ["notif_master", "notif_replies", "notif_repliedTo", "notif_manuallyFollowed",
+                               "notif_dailyPrompt", "notif_authority", "notif_votes"]
+
+    private static func isOn(_ key: String, _ defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    /// BlockTalk's own master switch.
+    static func masterOn(defaults: UserDefaults = .standard) -> Bool { isOn("notif_master", defaults) }
+
+    /// Would a post followed with the bell send a push, as far as the in-app
+    /// switches go? (The phone's own permission is checked separately.)
+    static func followedPostsPush(defaults: UserDefaults = .standard) -> Bool {
+        masterOn(defaults: defaults) && isOn("notif_manuallyFollowed", defaults)
+    }
+
+    static func store(_ prefs: NotificationPreferences, defaults: UserDefaults = .standard) {
+        defaults.set(prefs.masterEnabled, forKey: "notif_master")
+        defaults.set(prefs.replies, forKey: "notif_replies")
+        defaults.set(prefs.repliedTo, forKey: "notif_repliedTo")
+        defaults.set(prefs.manuallyFollowed, forKey: "notif_manuallyFollowed")
+        defaults.set(prefs.weeklyPrompt, forKey: "notif_dailyPrompt")
+        defaults.set(prefs.authority, forKey: "notif_authority")
+        defaults.set(prefs.votes, forKey: "notif_votes")
+    }
+
+    static func reset(defaults: UserDefaults = .standard) {
+        keys.forEach { defaults.removeObject(forKey: $0) }
+    }
+
+    /// Pull the account's saved switches onto this phone.
+    static func sync(userId: UUID) async {
+        if let prefs = try? await NotificationPreferencesService().fetch(userId: userId) {
+            store(prefs)
+        }
+    }
+
+    /// Turn the master switch back on, here and on the server.
+    static func turnMasterOn(userId: UUID) async {
+        UserDefaults.standard.set(true, forKey: "notif_master")
+        let service = NotificationPreferencesService()
+        guard var prefs = try? await service.fetch(userId: userId) else { return }
+        prefs.masterEnabled = true
+        try? await service.upsert(prefs)
     }
 }
 

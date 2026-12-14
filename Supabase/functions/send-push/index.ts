@@ -186,7 +186,8 @@ Deno.serve(async () => {
       dailyCounts[item.user_id] = count || 0;
     }
 
-    if (dailyCounts[item.user_id] >= DAILY_CAP) {
+    // Moderation notices are about the person's own account and always go out.
+    if (item.kind !== "moderation" && dailyCounts[item.user_id] >= DAILY_CAP) {
       await sb
         .from("notification_queue")
         .update({

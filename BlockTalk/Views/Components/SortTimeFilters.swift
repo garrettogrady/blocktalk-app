@@ -127,3 +127,67 @@ struct SortFilter: View {
             .padding()
     }
 }
+
+// MARK: - Sort sheet
+
+extension PostSort {
+    /// The short name shown in the sort sheet.
+    var shortLabel: String {
+        switch self {
+        case .newest: return "Newest"
+        case .oldest: return "Oldest"
+        case .mostLiked: return "Most liked"
+        case .mostDisliked: return "Most disliked"
+        }
+    }
+}
+
+/// The four orders as a short sheet from the bottom. Tapping one applies it and
+/// closes the sheet; there is nothing to confirm. Used by Feed and Search so
+/// sorting looks and works the same in both.
+struct SortSheet: View {
+    @Binding var sort: PostSort
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("SORT POSTS")
+                .font(BTFont.mono(size: 10.5)).tracking(1.0)
+                .foregroundStyle(Color.btText3)
+                .padding(.bottom, BTSpacing.xs)
+
+            ForEach(PostSort.allCases, id: \.self) { option in
+                Button {
+                    sort = option
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text(option.shortLabel)
+                            .font(BTFont.bodySemibold(size: 16))
+                            .foregroundStyle(option == sort ? Color.btText : Color.btText2)
+                        Spacer()
+                        if option == sort {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.btLime)
+                        }
+                    }
+                    .frame(height: 50)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == sort ? .isSelected : [])
+                if option != PostSort.allCases.last {
+                    Rectangle().fill(Color.btLine).frame(height: 1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, BTSpacing.xl)
+        .padding(.top, BTSpacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.btSurface.ignoresSafeArea())
+        .presentationDetents([.height(290)])
+        .presentationDragIndicator(.visible)
+    }
+}
