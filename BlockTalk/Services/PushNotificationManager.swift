@@ -116,6 +116,25 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         currentUserId = nil
     }
 
+    /// Sign-out, step one: hand back this phone's token and forget the user, so
+    /// the caller can delete the token row BEFORE the session ends. (Deleting it
+    /// afterwards is refused by the server, which left the old account's pushes
+    /// arriving on a signed-out phone.)
+    func detachForSignOut() -> (userId: UUID, token: String)? {
+        defer { currentUserId = nil }
+        guard let userId = currentUserId, let hex = deviceTokenHex else { return nil }
+        return (userId, hex)
+    }
+
+    func removeToken(userId: UUID, token: String) async {
+        do {
+            try await tokenService.remove(userId: userId, token: token)
+            print("[Push] Token removed before sign-out")
+        } catch {
+            print("[Push] Failed to remove device token: \(error)")
+        }
+    }
+
     // MARK: - UNUserNotificationCenterDelegate
 
     func userNotificationCenter(

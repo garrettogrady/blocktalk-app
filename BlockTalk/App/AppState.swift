@@ -92,7 +92,11 @@ final class AppState {
     }
 
     func signOut() {
+        // The push token row can only be deleted while still signed in.
+        let detached = pushManager.detachForSignOut()
+        NotificationPrefsCache.reset()
         Task {
+            if let detached { await pushManager.removeToken(userId: detached.userId, token: detached.token) }
             try? await supabase.auth.signOut()
         }
         currentUser = nil

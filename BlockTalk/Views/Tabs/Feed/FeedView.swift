@@ -19,10 +19,14 @@ struct FeedView: View {
     @State private var showNeighborhoodPicker = false
     @State private var showPreFrame = false
     @State private var showSearch = false
+    @State private var showSort = false
+    /// The header in the list has scrolled off the top.
+    @State private var inlineHeaderHidden = false
+    /// The last scroll movement was upward (toward newer posts).
+    @State private var scrollingUp = false
     /// Dismiss state for the "you can only post in X" browsing note. Once waved
     /// off it's gone for good (persisted) — the bottom "browsing only" bar still
     /// carries the state + the way back. Matches the one-time map tip.
-    @AppStorage("hasDismissedBrowseNote") private var browsingNoteDismissed = false
     /// One-time nudge toward the map — the sexiest feature, otherwise buried in
     /// tab 2. Dismissible so it never becomes permanent chrome.
     @AppStorage("hasSeenMapTip") private var hasSeenMapTip = false
@@ -74,23 +78,28 @@ struct FeedView: View {
                             DailyPromptCard(prompt: prompt, answerCount: viewModel.promptAnswerCount)
                         }
 
-                        // Home / All NYC switch, picker and search
-                        locationRow
+                        // One row: neighborhood and All NYC as text tabs, sort
+                        // and search as icons. The active tab's underline sits on
+                        // the line that ends the header.
+                        headerTabs
                             .padding(.horizontal, BTSpacing.lg)
-                            // Symmetric top/bottom so the header band sits evenly
-                            // under the notch (was 12/8, which read lopsided).
-                            .padding(.vertical, BTSpacing.md)
-
-                        // Separator under the neighborhood/search header row
-                        // (matches the Expo mock's locRow bottom border).
+                            .padding(.top, BTSpacing.xs)
+                            .onGeometryChange(for: Bool.self) { proxy in
+                                proxy.frame(in: .scrollView).maxY < 0
+                            } action: { hidden in
+                                inlineHeaderHidden = hidden
+                            }
                         Divider().background(Color.btLine)
 
-                        // Sort filter (single control)
-                        SortFilter(sort: $viewModel.sort)
-                            // Search sits at the right end of the sort row.
-                            .overlay(alignment: .topTrailing) { searchButton }
-                            .padding(.horizontal, BTSpacing.lg)
-                            .padding(.top, BTSpacing.sm)
+                        // Opened on All NYC because the neighborhood had nothing recent.
+                        if appState.feedScope == .city, let quiet = quietNote {
+                            Text("\(quiet) is quiet right now. Here's the rest of the city.")
+                                .font(BTFont.body(size: 12.5))
+                                .foregroundStyle(Color.btText2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, BTSpacing.lg)
+                                .padding(.top, BTSpacing.md)
+                        }
 
                         // One-time map nudge
                         if !hasSeenMapTip {
@@ -207,6 +216,28 @@ struct FeedView: View {
                 .refreshable {
                     await viewModel.refresh()
                 }
+                // Which way the list last moved, in 8pt steps so a resting
+                // finger does not flicker the header.
+                .onScrollGeometryChange(for: CGFloat.self) { geo in
+                    (geo.contentOffset.y / 8).rounded()
+                } action: { old, new in
+                    if new < old { scrollingUp = true } else if new > old { scrollingUp = false }
+                }
+                // The header slides away as you read down and comes back as soon
+                // as you scroll up, without going all the way to the top.
+                .overlay(alignment: .top) {
+                    if inlineHeaderHidden && scrollingUp {
+                        VStack(spacing: 0) {
+                            headerTabs
+                                .padding(.horizontal, BTSpacing.lg)
+                                .padding(.top, BTSpacing.xs)
+                            Divider().background(Color.btLine)
+                        }
+                        .background(Color.btBg.ignoresSafeArea(edges: .top))
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: inlineHeaderHidden && scrollingUp)
                 .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
                     // Age pending posts past the grace window into discarded
                     offline.expireStale()
@@ -254,6 +285,9 @@ struct FeedView: View {
                 if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoPicker") {
                     showNeighborhoodPicker = true
                 }
+                // Likewise -feedDemoSort for the sort sheet and -feedDemoSearch for search.
+                if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoSort") { showSort = true }
+                if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoSearch") { showSearch = true }
                 #endif
                 // Sync viewModel with appState on appear
                 viewModel.viewingNeighborhood = appState.viewingNeighborhood
@@ -321,6 +355,7 @@ struct FeedView: View {
             .onChange(of: showCompose) { _, isShowing in
                 if !isShowing { Task { await viewModel.loadPosts() } }
             }
+            .sheet(isPresented: $showSort) { SortSheet(sort: $viewModel.sort) }
             .fullScreenCover(isPresented: $showNeighborhoodPicker) {
                 NeighborhoodPickerView(
                     currentValue: appState.feedScope == .city ? nil : appState.viewingNeighborhood,
@@ -337,9 +372,11 @@ struct FeedView: View {
             }
             .fullScreenCover(isPresented: $showSearch) {
                 if appState.feedScope == .city {
-                    SearchView(scope: .global)
+                    SearchView(scope: .global, neighborhood: appState.viewingNeighborhood ?? homeHood,
+                               initialSort: viewModel.sort)
                 } else {
-                    SearchView(scope: .neighborhood, neighborhood: appState.viewingNeighborhood)
+                    SearchView(scope: .neighborhood, neighborhood: appState.viewingNeighborhood,
+                               initialSort: viewModel.sort)
                 }
             }
         }
@@ -384,16 +421,6 @@ struct FeedView: View {
     }
 
     // MARK: - Location locking
-
-    /// True when you're reading a neighborhood you're not physically in — the
-    /// note lives under the VIEWING dropdown (see locationRow).
-    private var isBrowsingElsewhere: Bool {
-        locationService.permissionState == .granted
-            && appState.feedScope == .neighborhood
-            && appState.physicalNeighborhood != nil
-            && appState.viewingNeighborhood != nil
-            && !appState.canPostInViewing
-    }
 
     /// Shown while location is granted but the neighborhood hasn't resolved yet —
     /// a passive indicator (no tappable action that could dead-click).
@@ -477,103 +504,7 @@ struct FeedView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Location Row
-
-    private var locationRow: some View {
-        VStack(alignment: .leading, spacing: BTSpacing.sm) {
-            scopeSwitch
-
-            // Viewing a neighborhood that is not home: say where. Tapping the
-            // line opens the list; the home button above is the way back.
-            if let other = browsedNeighborhood {
-                Button {
-                    showNeighborhoodPicker = true
-                } label: {
-                    HStack(spacing: 5) {
-                        (Text("Viewing ").foregroundStyle(Color.btText2)
-                         + Text(other.name).font(BTFont.bodySemibold(size: 13)))
-                            .font(BTFont.body(size: 13))
-                            .foregroundStyle(Color.btText)
-                            .lineLimit(1)
-                        Spacer(minLength: BTSpacing.sm)
-                    }
-                    .padding(.leading, BTSpacing.md + 3)
-                    .padding(.trailing, BTSpacing.md)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.btSurface)
-                    .overlay(alignment: .leading) { Rectangle().fill(Color.btLime).frame(width: 3) }
-                    .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Viewing \(other.name). Choose another neighborhood")
-            }
-
-            // Opened on All NYC because the neighborhood had nothing recent.
-            if appState.feedScope == .city, let quiet = quietNote {
-                Text("\(quiet) is quiet right now. Here's the rest of the city.")
-                    .font(BTFont.body(size: 12.5))
-                    .foregroundStyle(Color.btText2)
-                    .padding(.horizontal, BTSpacing.md)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.btSurface)
-                    .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
-            }
-
-            // Browsing a block you're not in — a distinct, tappable control that
-            // sends you back to where you can actually post.
-            if isBrowsingElsewhere, !browsingNoteDismissed, let here = appState.physicalNeighborhood {
-                Button {
-                    withAnimation { appState.viewingNeighborhood = here }
-                } label: {
-                    HStack(spacing: BTSpacing.sm) {
-                        (Text("You can only post in ")
-                         + Text(here.name).font(BTFont.bodyBold(size: 12.5))
-                         + Text(", where you actually are"))
-                            .font(BTFont.body(size: 12.5))
-                            .foregroundStyle(Color.btHouse)
-                        Spacer(minLength: BTSpacing.sm)
-                        // Open-arrow affordance, tinted to match the rest of the bar
-                        Text("Go there →")
-                            .font(BTFont.bodySemibold(size: 12))
-                            .foregroundStyle(Color.btHouse)
-                        // Dismiss — the bottom "browsing only" bar still carries the
-                        // state + the way back, so this nudge can be waved off.
-                        Button {
-                            withAnimation { browsingNoteDismissed = true }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Color.btHouse.opacity(0.7))
-                                .frame(width: 22, height: 22)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, BTSpacing.md)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.btHouse.opacity(0.12))
-                    .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btHouse.opacity(0.4), lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    // MARK: - Home / All NYC switch
-
-    private struct ScopeSegment: Identifiable {
-        let id: String
-        let title: String
-        var icon: String?
-        let isOn: Bool
-        let action: () -> Void
-    }
+    // MARK: - Header: text tabs, sort and search
 
     /// The user's home neighborhood, from app state or (if that hasn't been
     /// resolved yet) looked up from their profile.
@@ -588,90 +519,112 @@ struct FeedView: View {
         return NeighborhoodService.sameNeighborhood(a.name, b.name)
     }
 
-    /// Home and All NYC only. Any other neighborhood being viewed shows on the
-    /// "Viewing" line under the bar, so the bar never changes shape.
-    private var scopeSegments: [ScopeSegment] {
+    /// The neighborhood the first tab stands for: the one being viewed, or home
+    /// before anything has been chosen.
+    private var tabNeighborhood: Neighborhood? { appState.viewingNeighborhood ?? homeHood }
+
+    /// True when the first tab shows somewhere other than home, which is when
+    /// the back arrow appears.
+    private var tabIsAwayFromHome: Bool {
+        guard let tab = tabNeighborhood, let home = homeHood else { return false }
+        return !same(tab, home)
+    }
+
+    private var headerTabs: some View {
         let inHood = appState.feedScope == .neighborhood
-        let viewing = appState.viewingNeighborhood
-        var out: [ScopeSegment] = []
-        if let home = homeHood {
-            out.append(.init(id: "home", title: home.name, icon: nil,
-                             isOn: inHood && same(viewing, home)) { show(home) })
-        }
-        if homeHood == nil, viewing == nil {
-            out.append(.init(id: "locating", title: "Locating...", icon: nil, isOn: false) {})
-        }
-        out.append(.init(id: "city", title: "All NYC", icon: nil,
-                         isOn: appState.feedScope == .city) { setScope(.city) })
-        return out
-    }
-
-    /// The neighborhood on screen when it is neither home nor All NYC.
-    private var browsedNeighborhood: Neighborhood? {
-        guard appState.feedScope == .neighborhood, homeHood != nil,
-              let viewing = appState.viewingNeighborhood, !same(viewing, homeHood) else { return nil }
-        return viewing
-    }
-
-    /// Search for whatever is on screen, on the sort row.
-    private var searchButton: some View {
-        Button {
-            showSearch = true
-        } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color.btText2)
-                .frame(width: 40, height: 32)
-                .background(Color.btSurface)
-                .overlay(Capsule().stroke(Color.btLine, lineWidth: 1))
-                .clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Search")
-    }
-
-    private var scopeSwitch: some View {
-        HStack(spacing: 3) {
-            ForEach(scopeSegments) { seg in
-                Button(action: seg.action) {
-                    HStack(spacing: 4) {
-                        if let icon = seg.icon {
-                            Image(systemName: icon).font(.system(size: 10))
-                        }
-                        Text(seg.title)
-                            .font(BTFont.bodySemibold(size: 13))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-                    .foregroundStyle(seg.isOn ? Color.btOnAccent : Color.btText2)
-                    .padding(.horizontal, 6)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 32)
-                    .background(seg.isOn ? Color.btLime : Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
-                    .contentShape(Rectangle())
+        return HStack(spacing: 0) {
+            // Back home, only while the first tab is another neighborhood.
+            if tabIsAwayFromHome, let home = homeHood {
+                Button {
+                    show(home)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.btLime)
+                        .frame(width: 26, height: 40, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(seg.isOn ? .isSelected : [])
+                .accessibilityLabel("Back to \(home.name)")
             }
-            // Everywhere else: the full list.
+
+            // The neighborhood. Tapping it while it is showing opens the list;
+            // tapping it from All NYC switches back to it.
+            Button {
+                if inHood { showNeighborhoodPicker = true } else { setScope(.neighborhood) }
+            } label: {
+                tabLabel(tabNeighborhood?.name ?? "Locating...", isOn: inHood)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(inHood ? .isSelected : [])
+
+            // The list of every neighborhood, always one tap away.
             Button {
                 showNeighborhoodPicker = true
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.btText2)
-                    .frame(width: 30, height: 32)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(inHood ? Color.btText2 : Color.btText3)
+                    .frame(width: 26, height: 40)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Choose another neighborhood")
+
+            Button {
+                setScope(.city)
+            } label: {
+                tabLabel("All NYC", isOn: !inHood)
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(1)
+            .padding(.leading, BTSpacing.sm)
+            .accessibilityAddTraits(inHood ? [] : .isSelected)
+
+            Spacer(minLength: BTSpacing.md)
+
+            // Sort: a short sheet with the four orders, one tap to change.
+            Button {
+                showSort = true
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 15, weight: .medium))
+                    // Lime when the order is anything but the default.
+                    .foregroundStyle(viewModel.sort == .newest ? Color.btText2 : Color.btLime)
+                    .frame(width: 36, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(2)
+            .accessibilityLabel("Sort posts. Now \(viewModel.sort.shortLabel)")
+
+            Button {
+                showSearch = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Color.btText2)
+                    .frame(width: 36, height: 40, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(2)
+            .accessibilityLabel("Search")
         }
-        .padding(3)
-        .frame(maxWidth: .infinity)
-        .background(Color.btSurface)
-        .overlay(RoundedRectangle(cornerRadius: BTRadius.md + 2).stroke(Color.btLine, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: BTRadius.md + 2))
+    }
+
+    /// One text tab: white with a lime underline when it is the one showing.
+    private func tabLabel(_ title: String, isOn: Bool) -> some View {
+        Text(title)
+            .font(BTFont.bodySemibold(size: 16))
+            .foregroundStyle(isOn ? Color.btText : Color.btText3)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(height: 40)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(isOn ? Color.btLime : Color.clear).frame(height: 2)
+            }
+            .contentShape(Rectangle())
     }
 
     /// Switch to one neighborhood's feed.

@@ -202,8 +202,8 @@ struct AppealView: View {
                   : "You already appealed this one. A human is reviewing within ")
                 + Text("48 hours").font(BTFont.bodySemibold(size: 15))
                 + Text(sent
-                       ? ". You'll get a push notification either way."
-                       : ". You'll get a push notification either way. Only one appeal per post."))
+                       ? ". We'll let you know either way."
+                       : ". We'll let you know either way. Only one appeal per post."))
                 .font(BTFont.body(size: 15))
                 .foregroundStyle(Color.btText2)
                 .multilineTextAlignment(.center)

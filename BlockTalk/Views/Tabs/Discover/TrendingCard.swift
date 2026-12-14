@@ -107,7 +107,7 @@ struct TrendingCard: View {
         .sheet(isPresented: $showPushAsk) {
             PushPermissionSheet()
         }
-        .alert("Notifications are off", isPresented: $showSettingsAlert) {
+        .alert("Push notifications are off", isPresented: $showSettingsAlert) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)

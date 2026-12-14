@@ -5,27 +5,30 @@ struct SearchView: View {
     @Environment(PinStore.self) private var pinStore
     @Environment(BlockStore.self) private var blockStore
     @State private var viewModel = SearchViewModel()
+    @State private var showSort = false
     @FocusState private var searchFocused: Bool
 
-    /// Scope is fixed at entry — Feed header → neighborhood, Discover bar →
-    /// global. There is NO in-screen scope toggle (deliberate, §12).
+    /// Where the search starts: the neighborhood (from its feed) or all of NYC
+    /// (from All NYC or Discover). The two tabs under the field switch between
+    /// them without retyping.
     var scope: SearchViewModel.SearchScope = .neighborhood
-    /// The neighborhood for a within-neighborhood search (name + short code).
+    /// The neighborhood for a within-neighborhood search. Without one, only
+    /// "All NYC" is offered.
     var neighborhood: Neighborhood?
+    /// Search opens in the order the feed is using.
+    var initialSort: PostSort = .newest
 
-    private var hasQuery: Bool {
-        !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var trimmedQuery: String {
+        viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var placeholder: String {
-        scope == .neighborhood ? "Search \(neighborhood?.shortCode ?? "here")" : "Search NYC"
-    }
+    private var hasQuery: Bool { !trimmedQuery.isEmpty }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                topBar
-                scopeRow
+                fieldRow
+                tabRow
                 Divider().background(Color.btLine)
                 resultsArea
             }
@@ -37,104 +40,141 @@ struct SearchView: View {
             }
         }
         .onAppear {
-            viewModel.scope = scope
+            viewModel.scope = neighborhood == nil ? .global : scope
+            viewModel.sort = initialSort
             searchFocused = true
         }
         // Debounce typing (~300ms) — was a DB query per keystroke.
         .task(id: viewModel.query) {
-            if !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if hasQuery {
                 try? await Task.sleep(for: .milliseconds(300))
                 if Task.isCancelled { return }
             }
             await viewModel.search(neighborhoodId: neighborhood?.id)
         }
         .onChange(of: viewModel.sort) { _, _ in performSearch() }
+        .onChange(of: viewModel.scope) { _, _ in performSearch() }
         // Resolve pins for any street comments in the results (corner + map).
         .onChange(of: viewModel.results.map(\.id)) { _, _ in
             Task { await pinStore.ensureLoaded(for: viewModel.results) }
         }
+        .sheet(isPresented: $showSort) { SortSheet(sort: $viewModel.sort) }
     }
 
-    // MARK: - Top bar (input + Cancel)
+    // MARK: - Field row (back, plain field, clear)
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            BTSearchField(text: $viewModel.query, placeholder: placeholder, focus: $searchFocused)
-            Button("Cancel") { dismiss() }
-                .font(BTFont.bodyMedium(size: 14))
-                .foregroundStyle(Color.btText2)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.btLine).frame(height: 1)
-        }
-    }
-
-    // MARK: - Scope chip + sort toggle
-
-    private var scopeRow: some View {
+    private var fieldRow: some View {
         HStack(spacing: BTSpacing.sm) {
-            HStack(spacing: BTSpacing.xs) {
-                Image(systemName: scope == .neighborhood ? "house.fill" : "map.fill")
-                    .font(.system(size: 10))
-                Text(scope == .neighborhood ? "IN \(neighborhood?.shortCode ?? "AREA")" : "ACROSS NYC")
-                    .font(BTFont.monoBold(size: 9.5))
-                    .tracking(1.1)
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.btLime)
+                    .frame(width: 28, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .foregroundStyle(Color.btText)
-            .padding(.horizontal, BTSpacing.sm)
-            .padding(.vertical, BTSpacing.xs)
-            .background(Color.btSurface2)
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(Color.btLine, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close search")
 
-            Spacer()
+            TextField("Search posts", text: $viewModel.query)
+                .font(BTFont.bodyMedium(size: 16))
+                .foregroundStyle(Color.btText)
+                .tint(Color.btLime)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .focused($searchFocused)
 
-            // Same sort control as the feed — one filter, four orderings.
-            SortFilter(sort: $viewModel.sort)
+            if !viewModel.query.isEmpty {
+                Button { viewModel.query = "" } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.btText3)
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
         }
         .padding(.horizontal, BTSpacing.lg)
-        .padding(.vertical, 10)
-        .background(Color.btBg)
+        .padding(.top, BTSpacing.xs)
     }
 
-    // MARK: - Results / three states
+    // MARK: - Tabs (where to search) and sort
+
+    private var tabRow: some View {
+        HStack(spacing: BTSpacing.xl) {
+            if let neighborhood {
+                scopeTab(neighborhood.name, .neighborhood)
+            }
+            scopeTab("All NYC", .global)
+                .layoutPriority(1)
+
+            Spacer(minLength: BTSpacing.md)
+
+            Button {
+                showSort = true
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(viewModel.sort == .newest ? Color.btText2 : Color.btLime)
+                    .frame(width: 36, height: 38, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(2)
+            .accessibilityLabel("Sort results. Now \(viewModel.sort.shortLabel)")
+        }
+        .padding(.horizontal, BTSpacing.lg)
+    }
+
+    private func scopeTab(_ title: String, _ value: SearchViewModel.SearchScope) -> some View {
+        let isOn = viewModel.scope == value
+        return Button {
+            viewModel.scope = value
+        } label: {
+            Text(title)
+                .font(BTFont.bodySemibold(size: 15))
+                .foregroundStyle(isOn ? Color.btText : Color.btText3)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(height: 38)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(isOn ? Color.btLime : Color.clear).frame(height: 2)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    // MARK: - Results
 
     @ViewBuilder
     private var resultsArea: some View {
         if !hasQuery {
-            emptyState(
-                icon: "magnifyingglass",
-                title: scope == .neighborhood ? "Search \(neighborhood?.name ?? "here")." : "Search every neighborhood.",
-                sub: "keyword match · \(viewModel.sort.rawValue.lowercased())"
-            )
+            // Nothing until they type: the keyboard is up and the field says what to do.
+            Spacer()
         } else if viewModel.isSearching {
             Spacer(); ProgressView().tint(Color.btText3); Spacer()
         } else if viewModel.error != nil {
             LoadErrorView { performSearch() }
         } else if viewModel.results.isEmpty {
-            emptyState(
-                icon: nil,
-                title: "nothing matches \"\(viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines))\"",
-                sub: scope == .neighborhood ? "in \(neighborhood?.name ?? "this neighborhood")" : "across NYC"
-            )
+            nothingFound
+            Spacer()
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     HStack {
                         Text("\(viewModel.results.count) \(viewModel.results.count == 1 ? "RESULT" : "RESULTS")")
-                            .font(BTFont.monoBold(size: 10))
-                            .tracking(1.2)
-                            .foregroundStyle(Color.btText2)
+                            .font(BTFont.mono(size: 10))
+                            .tracking(1.0)
+                            .foregroundStyle(Color.btText3)
                         Spacer()
                     }
                     .padding(.horizontal, BTSpacing.lg)
-                    .padding(.vertical, 10)
-                    .background(Color.btBg)
+                    .padding(.top, BTSpacing.md)
+                    .padding(.bottom, BTSpacing.xs)
 
                     ForEach(viewModel.results.filter { !blockStore.isBlocked($0.userId) }) { post in
                         NavigationLink(value: post) {
@@ -149,26 +189,31 @@ struct SearchView: View {
         }
     }
 
-    private func emptyState(icon: String?, title: String, sub: String) -> some View {
-        VStack(spacing: BTSpacing.sm) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 28))
-                    .foregroundStyle(Color.btText3)
-                    .padding(.bottom, BTSpacing.xs)
+    /// One sentence, and the way to widen the search when there is one.
+    private var nothingFound: some View {
+        let inHood = viewModel.scope == .neighborhood && neighborhood != nil
+        return VStack(alignment: .leading, spacing: BTSpacing.md) {
+            (Text("Nothing in ")
+             + Text(inHood ? (neighborhood?.name ?? "this neighborhood") : "NYC")
+                .font(BTFont.bodySemibold(size: 15)).foregroundColor(Color.btText)
+             + Text(" matches \u{201C}\(trimmedQuery)\u{201D}."))
+                .font(BTFont.body(size: 15))
+                .foregroundStyle(Color.btText2)
+                .fixedSize(horizontal: false, vertical: true)
+            if inHood {
+                Button {
+                    viewModel.scope = .global
+                } label: {
+                    Text("Search all of NYC \u{2192}")
+                        .font(BTFont.bodySemibold(size: 15))
+                        .foregroundStyle(Color.btLime)
+                }
+                .buttonStyle(.plain)
             }
-            Text(title)
-                .font(icon == nil ? BTFont.body(size: 14) : BTFont.display(size: 18))
-                .foregroundStyle(Color.btText)
-                .multilineTextAlignment(.center)
-            Text(sub)
-                .font(BTFont.monoBold(size: 11))
-                .tracking(0.8)
-                .foregroundStyle(Color.btText3)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 60)
-        .padding(.horizontal, BTSpacing.xxl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, BTSpacing.lg)
+        .padding(.top, BTSpacing.xxl)
     }
 
     private func performSearch() {

@@ -256,6 +256,9 @@ struct BlockTalkApp: App {
                     // Load the inbox now so the You-tab badge is right from the start,
                     // not only after the tab is visited.
                     Task { await notifications.load(userId: userId) }
+                    // The account's push switches, so the bell and the You tab
+                    // are right on a phone that has never opened that screen.
+                    Task { await NotificationPrefsCache.sync(userId: userId) }
                     // Reported and appealed posts, so the flag and Appeal states
                     // survive a relaunch.
                     Task { await moderation.load(userId: userId) }
