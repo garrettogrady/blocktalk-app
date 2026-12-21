@@ -15,6 +15,21 @@ struct SettingsTestingView: View {
         List {
             Section {
                 Button {
+                    fatalError("Test crash for PostHog error tracking")
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Crash the app (test)")
+                            .font(BTFont.bodyMedium(size: 15))
+                            .foregroundStyle(Color.btPink)
+                        Text("Run without Xcode's debugger, tap this, then reopen the app so PostHog receives the crash.")
+                            .font(BTFont.body(size: 12))
+                            .foregroundStyle(Color.btText3)
+                    }
+                }
+            }
+
+            Section {
+                Button {
                     showDeleteConfirm = true
                 } label: {
                     HStack {
