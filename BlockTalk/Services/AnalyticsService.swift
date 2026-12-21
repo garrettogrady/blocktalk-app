@@ -83,6 +83,24 @@ enum Analytics {
         PostHogSDK.shared.capture("push_permission_denied")
     }
 
+    // MARK: - Push token pipeline (is a phone getting and saving its token?)
+
+    static func pushTokenReceived(signedIn: Bool) {
+        PostHogSDK.shared.capture("push_token_received", properties: ["signed_in": signedIn])
+    }
+
+    static func pushTokenSaved() {
+        PostHogSDK.shared.capture("push_token_saved")
+    }
+
+    static func pushTokenSaveFailed(error: String) {
+        PostHogSDK.shared.capture("push_token_save_failed", properties: ["error": error])
+    }
+
+    static func pushRegistrationFailed(error: String) {
+        PostHogSDK.shared.capture("push_registration_failed", properties: ["error": error])
+    }
+
     static func pushSoftAskShown() {
         PostHogSDK.shared.capture("push_soft_ask_shown")
     }

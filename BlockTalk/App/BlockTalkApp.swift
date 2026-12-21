@@ -29,6 +29,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         print("[Push] ❌ didFailToRegisterForRemoteNotifications: \(error)")
+        Analytics.pushRegistrationFailed(error: error.localizedDescription)
     }
 }
 
@@ -298,6 +299,7 @@ struct BlockTalkApp: App {
                         print("[Push] No token yet on .active — retrying registration")
                         UIApplication.shared.registerForRemoteNotifications()
                     }
+                    pushManager.retryTokenSaveIfNeeded()
                 }
             }
             .onChange(of: locationService.currentNeighborhood) { old, resolved in

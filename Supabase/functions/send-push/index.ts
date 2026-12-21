@@ -249,6 +249,7 @@ Deno.serve(async () => {
         anySent = true;
       } else if (result.status === 410) {
         // Token is no longer valid — remove it
+        console.log(`APNs 410 for ${item.id}: removing token ${dt.token.slice(0, 8)}… for user ${item.user_id}`);
         await sb
           .from("device_tokens")
           .delete()

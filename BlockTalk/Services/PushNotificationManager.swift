@@ -21,6 +21,8 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
 
     private(set) var hasToken: Bool = false
     private var deviceTokenHex: String?
+    /// "userId|token" last saved successfully this launch, so a failed save is retried and a good one isn't repeated.
+    private var savedKey: String?
     private let tokenService = DeviceTokenService()
     private var pendingPostId: UUID?
     private var pendingReplyId: UUID?
@@ -71,6 +73,7 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         deviceTokenHex = hex
         hasToken = true
         print("[Push] didRegisterToken: \(hex.prefix(16))… currentUserId=\(currentUserId?.uuidString.prefix(8) ?? "nil")")
+        Analytics.pushTokenReceived(signedIn: currentUserId != nil)
         if let userId = currentUserId {
             saveToken(userId: userId)
         } else {
@@ -89,14 +92,27 @@ final class PushNotificationManager: NSObject, UNUserNotificationCenterDelegate 
         let sandbox = false
         #endif
         print("[Push] Saving token \(hex.prefix(16))… for user \(userId.uuidString.prefix(8))… sandbox=\(sandbox)")
+        let key = "\(userId.uuidString)|\(hex)"
         Task {
             do {
                 try await tokenService.register(userId: userId, token: hex, sandbox: sandbox)
                 print("[Push] ✅ Token saved to Supabase successfully")
+                await MainActor.run { self.savedKey = key }
+                Analytics.pushTokenSaved()
             } catch {
                 print("[Push] ❌ Failed to save device token: \(error)")
+                Analytics.pushTokenSaveFailed(error: error.localizedDescription)
             }
         }
+    }
+
+    /// The save runs once when the app opens. If that one call failed (a bad
+    /// connection during onboarding, say) nothing else would try again until the
+    /// next cold launch, so the foreground handler calls this to retry.
+    func retryTokenSaveIfNeeded() {
+        guard let userId = currentUserId, let hex = deviceTokenHex,
+              savedKey != "\(userId.uuidString)|\(hex)" else { return }
+        saveToken(userId: userId)
     }
 
     /// Sign-out: stop this device receiving the old account's pushes and forget
