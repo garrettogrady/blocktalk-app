@@ -15,6 +15,10 @@ struct PostCard: View {
     /// Detail view passes true → show full text + the standard layout (the feed's
     /// clamped place-split is a list presentation, not a detail one).
     var expandedText: Bool = false
+    /// Set where the whole card is a link to its post (the feeds). A tap on the
+    /// photo then opens the post like the rest of the card; full-screen zoom
+    /// is one step further, inside the post.
+    var photoOpensPost: Bool = false
 
     @Environment(AppState.self) private var appState
     @Environment(ModerationStore.self) private var moderation
@@ -279,15 +283,16 @@ struct PostCard: View {
                         .overlay(alignment: .bottomLeading) { photoPinChip }
                         .cornerRadius(BTRadius.md)
                         // Tap opens the photo full screen for zooming. Not in the
-                        // compose preview or on a post still being sent.
+                        // compose preview, on a post still being sent, or in a
+                        // feed, where the tap belongs to the card and opens the post.
                         .contentShape(Rectangle())
-                        .onTapGesture {
-                            if !isPreview && !pending, let url = URL(string: imageUrl) {
+                        .gesture(isPreview || pending || photoOpensPost ? nil : TapGesture().onEnded {
+                            if let url = URL(string: imageUrl) {
                                 viewingPhoto = ViewedPhoto(url: url)
                             }
-                        }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityHint("Opens the photo full screen")
+                        })
+                        .accessibilityAddTraits(photoOpensPost ? [] : .isButton)
+                        .accessibilityHint(photoOpensPost ? "" : "Opens the photo full screen")
                 } placeholder: {
                     RoundedRectangle(cornerRadius: BTRadius.md)
                         .fill(Color.btSurface2)
@@ -544,7 +549,7 @@ struct PostCard: View {
         }
         return (run
              + Text("\(post.replyCount)").font(BTFont.monoBold(size: 11)).foregroundStyle(Color.btText)
-             + Text(" replies").font(BTFont.monoBold(size: 11)).foregroundStyle(Color.btText2))
+             + Text(post.replyCount == 1 ? " reply" : " replies").font(BTFont.monoBold(size: 11)).foregroundStyle(Color.btText2))
             .lineLimit(1)
             .fixedSize()
     }

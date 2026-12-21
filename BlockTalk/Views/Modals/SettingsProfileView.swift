@@ -7,6 +7,8 @@ struct SettingsProfileView: View {
     @State private var showSetUsername = false
     @State private var showAliasLocked = false
     @State private var showNeighborhoodPicker = false
+    /// The neighborhood picked in Settings, held until the person confirms.
+    @State private var pendingHome: Neighborhood?
     @State private var showNeighborhoodLocked = false
     @State private var homeChangedAt: Date?
     /// Surfaced when account deletion or the neighborhood change fails, so the user
@@ -188,8 +190,21 @@ struct SettingsProfileView: View {
         .sheet(isPresented: $showNeighborhoodPicker) {
             NeighborhoodPickerView(currentValue: appState.homeNeighborhood, title: "Home Neighborhood") { picked in
                 showNeighborhoodPicker = false
-                Task { await changeHomeNeighborhood(picked) }
+                // Ask first: after this, home is locked for 90 days.
+                pendingHome = picked
             }
+        }
+        .alert("Move your home to \(pendingHome?.name ?? "")?", isPresented: Binding(
+            get: { pendingHome != nil },
+            set: { if !$0 { pendingHome = nil } }
+        )) {
+            Button("Move") {
+                if let picked = pendingHome { Task { await changeHomeNeighborhood(picked) } }
+                pendingHome = nil
+            }
+            Button("Cancel", role: .cancel) { pendingHome = nil }
+        } message: {
+            Text("You can't change it again for 90 days.")
         }
         .alert("Something went wrong", isPresented: Binding(
             get: { actionError != nil },
@@ -323,6 +338,8 @@ struct SetUsernameSheet: View {
             VStack(alignment: .leading, spacing: BTSpacing.lg) {
                 Text("Change your alias")
                     .font(BTFont.display(size: 24)).foregroundStyle(Color.btText).tracking(-0.5)
+                Text("You can change your alias once every 30 days.")
+                    .font(BTFont.body(size: 13)).foregroundStyle(Color.btText2)
 
                 HStack(spacing: 0) {
                     Text("@").font(BTFont.body(size: 15)).foregroundStyle(Color.btText3).padding(.trailing, 1)

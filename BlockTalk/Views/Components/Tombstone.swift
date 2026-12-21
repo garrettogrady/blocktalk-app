@@ -92,7 +92,7 @@ struct Tombstone: View {
     private var underReviewView: some View {
         card(border: Color.btWarn.opacity(0.35), fill: Color.btWarn.opacity(0.06)) {
             labelRow(icon: "exclamationmark.circle", color: .btWarn,
-                     text: "UNDER REVIEW · \(reportCount) REPORTS")
+                     text: "UNDER REVIEW · \(reportCount) \(reportCount == 1 ? "REPORT" : "REPORTS")")
             Text("A post of yours is under review. If it doesn't break our guidelines, it'll be back up shortly. We'll let you know either way.")
                 .font(BTFont.body(size: 12.5))
                 .foregroundStyle(Color.btText2)

@@ -24,6 +24,9 @@ struct ComposeView: View {
     @State private var taggedPlace: TaggedPlace?
     @State private var showPlacePicker = false
     @State private var showPushAsk = false
+    @State private var showDiscardConfirm = false
+    /// The one-time hint that explains what a pin is for.
+    @AppStorage("hasSeenPinHint") private var hasSeenPinHint = false
     @FocusState private var textFocused: Bool
 
     /// Pin can be toggled off locally (the ≡ footer button) without closing.
@@ -52,6 +55,8 @@ struct ComposeView: View {
     /// Pre-tagged business (search-first pin from the Map): seeds the tag so the
     /// post opens already pinned to the place (paired with pinDropLocation).
     var initialPlace: TaggedPlace?
+    /// "STEP 2 OF 2" when compose was reached by picking a spot on the map first.
+    var stepLabel: String?
 
     @State private var resolvedStreet: String?
 
@@ -61,6 +66,12 @@ struct ComposeView: View {
                 ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: BTSpacing.md) {
+                        if let stepLabel, effectivePin != nil {
+                            Text(stepLabel)
+                                .font(BTFont.monoBold(size: 9.5)).tracking(1)
+                                .foregroundStyle(Color.btText3)
+                        }
+
                         // Scope row
                         scopeRow
 
@@ -152,6 +163,13 @@ struct ComposeView: View {
                 }
                 }
 
+                if showsPinHint {
+                    pinHint
+                        .padding(.horizontal, BTSpacing.lg)
+                        .padding(.bottom, BTSpacing.sm)
+                        .transition(.opacity)
+                }
+
                 Divider().background(Color.btLine)
 
                 bottomBar
@@ -161,9 +179,10 @@ struct ComposeView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        appState.composeDraft = ""
-                        appState.composeDraftImage = nil
-                        dismiss()
+                        // Nothing written, nothing to lose: just close.
+                        let hasWork = !viewModel.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || viewModel.selectedImage != nil
+                        if hasWork { showDiscardConfirm = true } else { discardAndClose() }
                     }
                     .foregroundStyle(Color.btText2)
                 }
@@ -182,6 +201,10 @@ struct ComposeView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(submitError ?? "")
+            }
+            .confirmationDialog("Discard this post?", isPresented: $showDiscardConfirm, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) { discardAndClose() }
+                Button("Keep writing", role: .cancel) {}
             }
             .confirmationDialog("Add a photo", isPresented: $showAttachDialog, titleVisibility: .hidden) {
                 Button("Take Photo") {
@@ -266,9 +289,9 @@ struct ComposeView: View {
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Image(systemName: "storefront")
+                    Image(systemName: "mappin.circle")
                         .font(.system(size: 14)).foregroundStyle(Color.btText2)
-                    Text("Tag a business here")
+                    Text("Add a place")
                         .font(BTFont.bodySemibold(size: 13)).foregroundStyle(Color.btText2)
                     Text("optional")
                         .font(BTFont.mono(size: 9.5)).foregroundStyle(Color.btText3)
@@ -317,21 +340,19 @@ struct ComposeView: View {
     }
 
     private var scopeLabel: some View {
-        let base = Text("Posting to ").font(BTFont.body(size: 10.5)).foregroundColor(.btText2)
+        let base = Text("Posting to ").font(BTFont.body(size: 12.5)).foregroundColor(.btText2)
         if effectivePin != nil {
             let place = pinCornerName ?? resolvedStreet ?? "locating…"
-            return base
-                + Text(BTIcon.pin.inlineImage(size: 11)).foregroundColor(.btText).baselineOffset(-1.5)
-                + Text(" DROPPED PIN").font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btText)
-                + Text(" · ").font(BTFont.body(size: 10.5)).foregroundColor(.btText2)
-                + Text(place).font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btLime)
+            return Text(BTIcon.pin.inlineImage(size: 12.5)).foregroundColor(.btLime).baselineOffset(-1.5)
+                + Text(" Pinned to ").font(BTFont.body(size: 12.5)).foregroundColor(.btText2)
+                + Text(place).font(BTFont.bodySemibold(size: 12.5)).foregroundColor(.btText)
         } else if nycWide {
             return base
-                + Text("THIS WEEK'S PROMPT").font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btText)
-                + Text(" · NYC-WIDE").font(BTFont.body(size: 10.5)).foregroundColor(.btText2)
+                + Text("THIS WEEK'S PROMPT").font(BTFont.bodySemibold(size: 12.5)).foregroundColor(.btText)
+                + Text(" · NYC-WIDE").font(BTFont.body(size: 12.5)).foregroundColor(.btText2)
         } else {
             return base
-                + Text(resolvedNeighborhoodName).font(BTFont.bodySemibold(size: 10.5)).foregroundColor(.btText)
+                + Text(resolvedNeighborhoodName).font(BTFont.bodySemibold(size: 12.5)).foregroundColor(.btText)
         }
     }
 
@@ -344,21 +365,25 @@ struct ComposeView: View {
     // MARK: - Bottom Bar
 
     private var bottomBar: some View {
-        HStack(spacing: BTSpacing.md) {
-            footerIcon("camera", active: viewModel.selectedImage != nil) { showAttachDialog = true }
+        HStack(spacing: BTSpacing.sm) {
+            footerButton("camera", viewModel.selectedImage != nil ? "Photo added" : "Photo",
+                         active: viewModel.selectedImage != nil) { showAttachDialog = true }
 
             // Feed ↔ pin-drop mode toggle (hidden in daily-prompt / NYC-wide)
             if canToggleMode {
                 if effectivePin != nil {
-                    // ≡ — clear the pin, back to feed mode (no map round-trip)
-                    footerIcon("line.3.horizontal") { clearPin() }
+                    // Clear the pin, back to feed mode (no map round-trip)
+                    footerButton("mappin.slash", "Remove pin", active: true) { clearPin() }
                 } else {
-                    // 📍 — stash draft, open Map in drop mode, reopen with the pin
-                    footerIcon("mappin") { switchToPinMode() }
+                    // Stash draft, open Map in drop mode, reopen with the pin
+                    footerButton("mappin.and.ellipse", "Drop a pin") {
+                        hasSeenPinHint = true
+                        switchToPinMode()
+                    }
                 }
             }
 
-            Spacer()
+            Spacer(minLength: BTSpacing.sm)
 
             // Character counter — always visible
             Text("\(viewModel.characterCount.formatted()) / \(ComposeViewModel.postLimit.formatted())")
@@ -369,20 +394,65 @@ struct ComposeView: View {
         .padding(.vertical, BTSpacing.md)
     }
 
-    private func footerIcon(_ systemName: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+    /// A labeled footer button: the icon alone did not tell people what it did.
+    private func footerButton(_ systemName: String, _ title: String, active: Bool = false,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 14))
-                .foregroundStyle(active ? Color.btLime : Color.btText2)
-                .frame(width: 32, height: 32)
-                .background(active ? Color.btLime.opacity(0.1) : Color.btSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9)
-                        .stroke(active ? Color.btLime.opacity(0.3) : Color.btLine, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 9))
+            HStack(spacing: 6) {
+                Image(systemName: systemName)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.btLime)
+                Text(title)
+                    .font(BTFont.bodySemibold(size: 13))
+                    .foregroundStyle(active ? Color.btLime : Color.btText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, BTSpacing.md)
+            .frame(height: 44)
+            .background(active ? Color.btLime.opacity(0.1) : Color.btSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: BTRadius.md)
+                    .stroke(active ? Color.btLime.opacity(0.3) : Color.btLine2, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Pin hint (shown until dismissed, a pin is dropped, or a post goes out)
+
+    private var showsPinHint: Bool {
+        !hasSeenPinHint && canToggleMode && effectivePin == nil
+    }
+
+    private var pinHint: some View {
+        HStack(alignment: .top, spacing: BTSpacing.sm) {
+            Image(systemName: "mappin.and.ellipse")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.btLime)
+                .padding(.top, 1)
+            (Text("Posting about a place? ").font(BTFont.bodySemibold(size: 12.5)).foregroundColor(.btText)
+             + Text("Drop a pin to put it on the map.")
+                .font(BTFont.body(size: 12.5)).foregroundColor(.btText2))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: BTSpacing.sm)
+            Button {
+                withAnimation { hasSeenPinHint = true }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.btText3)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, BTSpacing.md)
+        .padding(.vertical, BTSpacing.sm)
+        .background(Color.btSurface2)
+        .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLime.opacity(0.35), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
     }
 
     private var counterColor: Color {
@@ -593,6 +663,7 @@ struct ComposeView: View {
     /// Post-submit routing follows the post type: pin → Map, feed → Feed,
     /// NYC-wide prompt answers skip routing.
     private func routeAfterPost() {
+        hasSeenPinHint = true
         appState.composeDraft = ""
         appState.composeDraftImage = nil
         if PushAskThrottle.shouldAsk(after: .post, state: pushManager.permissionState) {
@@ -617,6 +688,12 @@ struct ComposeView: View {
         appState.composeDraftImage = viewModel.selectedImage  // …and the attached photo
         appState.pendingPinPlacement = true       // Map will auto-enter drop mode
         appState.selectedTab = 1
+        dismiss()
+    }
+
+    private func discardAndClose() {
+        appState.composeDraft = ""
+        appState.composeDraftImage = nil
         dismiss()
     }
 
@@ -939,7 +1016,7 @@ struct PlacePickerSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 searchField
-                Text("Only places at your pin · closest first")
+                Text("Places at your pin, closest first")
                     .font(BTFont.mono(size: 10)).foregroundStyle(Color.btText3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, BTSpacing.lg).padding(.bottom, BTSpacing.sm)
@@ -955,8 +1032,8 @@ struct PlacePickerSheet: View {
                                 .frame(maxWidth: .infinity).padding(.top, BTSpacing.xxxl)
                         } else if results.isEmpty {
                             Text(query.isEmpty
-                                 ? "No businesses right at your pin."
-                                 : "\u{201C}\(query)\u{201D} isn\u{2019}t at your pin. Only places here can be tagged.")
+                                 ? "No places right at your pin."
+                                 : "\u{201C}\(query)\u{201D} isn\u{2019}t at your pin. Only places here can be added.")
                                 .font(BTFont.body(size: 13)).foregroundStyle(Color.btText3)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity).padding(.horizontal, BTSpacing.xl).padding(.top, BTSpacing.xxxl)
@@ -970,7 +1047,7 @@ struct PlacePickerSheet: View {
                 }
             }
             .background(Color.btBg)
-            .navigationTitle("Tag a place")
+            .navigationTitle("Add a place")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
@@ -992,7 +1069,7 @@ struct PlacePickerSheet: View {
     }
 
     private var searchField: some View {
-        BTSearchField(text: $query, placeholder: "Search a place near you", autocapitalization: .words)
+        BTSearchField(text: $query, placeholder: "Search for a place", autocapitalization: .words)
             .padding(BTSpacing.lg)
     }
 
@@ -1008,7 +1085,7 @@ struct PlacePickerSheet: View {
                     .background(Color.btLime.opacity(0.10))
                     .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.btLime.opacity(0.22), lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: 11))
-                Text("No business, just the pin")
+                Text("Skip, just the pin")
                     .font(BTFont.bodySemibold(size: 14)).foregroundStyle(Color.btText)
                 Spacer(minLength: 0)
                 if selected == nil {

@@ -9,6 +9,9 @@ final class MapViewModel {
     var neighborhoods: [Neighborhood] = []
     var isLoading = false
     var error: String?
+    /// The last load of the map's pins failed, so the map can say so instead
+    /// of looking like an empty neighborhood.
+    var pinsLoadFailed = false
     var isDropMode = false
     var dropCenter: CLLocationCoordinate2D?
     var radiusMiles: Double = 0.5
@@ -36,9 +39,11 @@ final class MapViewModel {
     func loadAllPins() async {
         do {
             pins = try await pinService.fetchAllPins()
+            pinsLoadFailed = false
             await loadPinActivity()
         } catch {
             self.error = error.localizedDescription
+            pinsLoadFailed = true
             print("Failed to load pins: \(error)")
         }
     }

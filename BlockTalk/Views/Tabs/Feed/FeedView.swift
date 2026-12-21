@@ -133,7 +133,8 @@ struct FeedView: View {
                                         PostCard(post: post,
                                                  username: appState.currentUser?.username ?? "BlockTalker",
                                                  userNumber: appState.currentUser?.userNumber ?? 0,
-                                                 homeShortCode: appState.viewingNeighborhood?.shortCode)
+                                                 homeShortCode: appState.viewingNeighborhood?.shortCode,
+                                                 photoOpensPost: true)
                                     }
                                     .buttonStyle(.plain)
                                     Divider().background(Color.btLine)
@@ -152,7 +153,7 @@ struct FeedView: View {
                                     // tombstone inline, no tap-through to a detail.
                                     if post.status == .live {
                                         NavigationLink(value: post) {
-                                            PostCard(post: post)
+                                            PostCard(post: post, photoOpensPost: true)
                                         }
                                         .buttonStyle(.plain)
                                     } else {
@@ -198,7 +199,7 @@ struct FeedView: View {
                                         placeLabel(place)
                                     }
                                     NavigationLink(value: post) {
-                                        PostCard(post: post)
+                                        PostCard(post: post, photoOpensPost: true)
                                     }
                                     .buttonStyle(.plain)
 
@@ -288,6 +289,7 @@ struct FeedView: View {
                 // Likewise -feedDemoSort for the sort sheet and -feedDemoSearch for search.
                 if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoSort") { showSort = true }
                 if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoSearch") { showSearch = true }
+                if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoCompose") { showCompose = true }
                 #endif
                 // Sync viewModel with appState on appear
                 viewModel.viewingNeighborhood = appState.viewingNeighborhood
@@ -395,9 +397,9 @@ struct FeedView: View {
                 Image(systemName: "map.fill")
                     .font(.system(size: 14))
                     .foregroundStyle(Color.btHouse)
-                (Text("Street comments live on the map. ")
+                (Text("Some posts are pinned to the map. ")
                     .font(BTFont.bodySemibold(size: 12)).foregroundColor(.btText)
-                 + Text("See the actual corners →")
+                 + Text("See them →")
                     .font(BTFont.body(size: 12)).foregroundColor(.btText2))
                     .lineLimit(2)
                 Spacer(minLength: BTSpacing.sm)

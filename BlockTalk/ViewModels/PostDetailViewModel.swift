@@ -8,6 +8,11 @@ final class PostDetailViewModel {
     var error: String?
     /// Surfaced when a reply fails to persist (the optimistic node is rolled back).
     var replyError: String?
+    /// True once a load of the replies has finished, so the screen can tell
+    /// "still loading" from "there are none".
+    var hasLoadedReplies = false
+    /// The reply just sent from this phone, so the screen can scroll to it.
+    var justPostedId: UUID?
     var replyText = ""
     var replyingTo: (id: UUID, username: String)?
 
@@ -48,6 +53,8 @@ final class PostDetailViewModel {
         isLoading = true
         do {
             replies = try await replyService.fetchReplies(postId: post.id)
+            self.error = nil
+            hasLoadedReplies = true
         } catch {
             self.error = error.localizedDescription
         }
@@ -81,8 +88,10 @@ final class PostDetailViewModel {
             children: nil, author: author
         )
         insert(optimistic, under: parentId, into: &replies)
+        let target = replyingTo
         replyText = ""
         replyingTo = nil
+        justPostedId = optimistic.id
 
         // Persist to Supabase
         let tempId = optimistic.id
@@ -106,8 +115,16 @@ final class PostDetailViewModel {
                 // Persist failed — remove the optimistic node so the UI doesn't show a
                 // reply that isn't really there (and can't be interacted with).
                 removeReply(id: tempId, from: &replies)
+                // Give the words back: nothing typed should be lost to a dead
+                // spot. Left alone if the person has already started a new reply.
+                let restored = replyText.isEmpty
+                if restored {
+                    replyText = trimmed
+                    replyingTo = target
+                }
                 replyError = RateLimit.message(for: error)
-                    ?? "Couldn't post your reply. Check your connection and try again."
+                    ?? (restored ? "Your reply didn't send. It's back in the box, so you can try again."
+                                 : "Your reply didn't send. Check your connection and try again.")
                 print("Failed to persist reply: \(error)")
             }
         }

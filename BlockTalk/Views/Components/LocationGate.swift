@@ -33,8 +33,8 @@ struct LocationGateBar: View {
     private var text: String {
         if let label { return label }
         return location.permissionState == .denied
-            ? "Location is off. Open Settings to enable."
-            : "Enable location to join the conversation"
+            ? "Location is off. Open Settings to post."
+            : "Turn on location to post"
     }
 
     var body: some View {
@@ -100,8 +100,8 @@ struct LocationGateBanner: View {
                     Image(systemName: "exclamationmark.circle")
                         .font(.system(size: 11))
                     Text(location.permissionState == .denied
-                         ? "location is off · viewing only · tap to open Settings"
-                         : "location is off · viewing only · tap to enable")
+                         ? "location is off · read, vote and reply · open Settings to post"
+                         : "location is off · read, vote and reply · turn on to post")
                         .font(BTFont.bodyBold(size: 10.5))
                         .tracking(0.5)
                 }
@@ -160,7 +160,7 @@ struct LocationPreFrameSheet: View {
             VStack(spacing: BTSpacing.md) {
                 benefitRow("mappin.and.ellipse", "Post where you are",
                            "Only from inside the neighborhood")
-                benefitRow("eye.fill", "Browse & vote anywhere",
+                benefitRow("eye.fill", "Read, vote and reply anywhere",
                            "No location needed to read along")
                 benefitRow("lock.fill", "Your exact spot stays private",
                            "Never shown to anyone, ever")

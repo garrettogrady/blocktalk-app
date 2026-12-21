@@ -7,6 +7,10 @@ struct YouView: View {
     @State private var showNotifications = false
     @State private var showSettings = false
     @State private var showFeedback = false
+    #if DEBUG
+    @State private var demoOpened = false
+    @State private var showHowItWorksDemo = false
+    #endif
     @State private var postCount = 0
     @State private var replyCount = 0
     @State private var totalScore = 0
@@ -51,7 +55,6 @@ struct YouView: View {
                             }
                         }
                         .padding(.horizontal, BTSpacing.lg)
-                        .padding(.top, BTSpacing.md)
                     }
 
                     // Identity strip
@@ -60,26 +63,26 @@ struct YouView: View {
                                       totalScore: totalScore, downvoteCount: downvoteCount,
                                       homeShortCode: appState.homeNeighborhood?.shortCode)
                             .padding(.horizontal, BTSpacing.lg)
-                            .padding(.top, pendingLevelUp == nil && !showDayOneBanner ? BTSpacing.md : 0)
-
-                        // Authority card (tier name in display type, progress, levels left)
-                        if let aura = user.aura {
-                            AuthorityCard(aura: aura) { appState.showAuthorityPage = true }
-                                .padding(.horizontal, BTSpacing.lg)
-                        }
                     }
 
-                    // Settings + Feedback — visible on landing (not buried under
-                    // the Personal Board scroll)
-                    quickActionsRow
+                    // Notifications: always second, right under the identity, so
+                    // it never moves. Unread shows as a lime edge and a count.
+                    notificationsCard
                         .padding(.horizontal, BTSpacing.lg)
 
                     // Reminder while push is off (hidden once it's on)
                     PushNudgeRow()
                         .padding(.horizontal, BTSpacing.lg)
 
-                    // Notifications card
-                    notificationsCard
+                    // Authority card (tier name in display type, progress, levels left)
+                    if let aura = appState.currentUser?.aura {
+                        AuthorityCard(aura: aura) { appState.showAuthorityPage = true }
+                            .padding(.horizontal, BTSpacing.lg)
+                    }
+
+                    // Settings + Feedback — visible on landing (not buried under
+                    // the Personal Board scroll)
+                    quickActionsRow
                         .padding(.horizontal, BTSpacing.lg)
 
                     // Personal board — posts run full-width like the Feed (the board
@@ -88,6 +91,7 @@ struct YouView: View {
 
                     Spacer(minLength: BTSpacing.xxxl)
                 }
+                .padding(.top, BTSpacing.md)
             }
             .background(Color.btBg)
             .toolbar(.hidden, for: .navigationBar)
@@ -102,6 +106,20 @@ struct YouView: View {
             // onAppear so stats + notifications also refresh when you return to
             // the tab (e.g. after posting), not just on first launch.
             .onAppear {
+                #if DEBUG
+                // Simulator demo: open straight to a screen for a look.
+                if FeedDemo.isOn, !demoOpened {
+                    demoOpened = true
+                    let args = ProcessInfo.processInfo.arguments
+                    if args.contains("-feedDemoNotifications") {
+                        Task {
+                            if let id = appState.currentUser?.id { await notifications.load(userId: id) }
+                            showNotifications = true
+                        }
+                    }
+                    if args.contains("-feedDemoHowItWorks") { showHowItWorksDemo = true }
+                }
+                #endif
                 Task {
                     await loadStats()
                     await refreshAura()
@@ -121,10 +139,17 @@ struct YouView: View {
             .sheet(isPresented: $showFeedback) {
                 FeedbackView()
             }
+            #if DEBUG
+            .sheet(isPresented: $showHowItWorksDemo) {
+                NavigationStack { HowBlockTalkWorksView() }
+            }
+            #endif
         }
     }
 
     // MARK: - Notifications Card
+
+    private var hasUnread: Bool { notifications.unreadCount > 0 }
 
     private var notificationsCard: some View {
         Button {
@@ -132,11 +157,13 @@ struct YouView: View {
         } label: {
             VStack(alignment: .leading, spacing: BTSpacing.md) {
                 HStack(spacing: BTSpacing.sm) {
-                    BTIconLabel(icon: .inbox, title: "NOTIFICATIONS", iconSize: 11, spacing: 5)
-                        .font(BTFont.monoBold(size: 10))
-                        .tracking(1)
-                        .foregroundStyle(Color.btText3)
-                    if notifications.unreadCount > 0 {
+                    Image(systemName: hasUnread ? "bell.badge.fill" : "bell.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(hasUnread ? Color.btLime : Color.btText2)
+                    Text("Notifications")
+                        .font(BTFont.bodySemibold(size: 16))
+                        .foregroundStyle(Color.btText)
+                    if hasUnread {
                         Text("\(notifications.unreadCount) NEW")
                             .font(BTFont.monoBold(size: 9))
                             .foregroundStyle(Color.btOnAccent)
@@ -144,6 +171,9 @@ struct YouView: View {
                             .background(Color.btPink).clipShape(Capsule())
                     }
                     Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.btText3)
                 }
 
                 if notifications.items.isEmpty {
@@ -174,9 +204,9 @@ struct YouView: View {
                         }
                     }
 
-                    Text("VIEW ALL (\(notifications.items.count)) →")
+                    Text(hasUnread ? "See all \(notifications.unreadCount) new" : "See all")
                         .font(BTFont.bodySemibold(size: 12))
-                        .foregroundStyle(Color.btLime)
+                        .foregroundStyle(hasUnread ? Color.btLime : Color.btText2)
                 }
             }
             .padding(BTSpacing.lg)
@@ -184,7 +214,7 @@ struct YouView: View {
             .background(Color.btSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: BTRadius.md)
-                    .stroke(Color.btLine, lineWidth: 1)
+                    .stroke(hasUnread ? Color.btLime.opacity(0.45) : Color.btLine, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
         }

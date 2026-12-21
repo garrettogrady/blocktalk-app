@@ -258,7 +258,7 @@ struct PinDetailView: View {
     private var replyPlaceholder: String {
         if let target = viewModel.replyingTo { return "Reply to @\(target.username)…" }
         if let author = post.author?.username { return "Reply to @\(author)'s post…" }
-        return "Reply on this corner…"
+        return "Reply to this pin…"
     }
 
     private var canSendReply: Bool {
@@ -408,7 +408,7 @@ struct PlacePostsView: View {
                             NavigationLink(value: post) {
                                 // The header already names the place and the map
                                 // is one swipe away, so no per-row mini-map.
-                                PostCard(post: post, showStreetMap: false)
+                                PostCard(post: post, showStreetMap: false, photoOpensPost: true)
                             }
                             .buttonStyle(.plain)
                             Divider().background(Color.btLine)

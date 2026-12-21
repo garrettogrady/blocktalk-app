@@ -133,7 +133,7 @@ struct HowItWorksView: View {
 
                 row("map",
                     "Drop it on the map.",
-                    "Tag the exact corner or business where something happened. Your comment lives on the spot.")
+                    "Pin a post to the spot or place where something happened, and it shows up on the map.")
             }
 
             Spacer(minLength: BTSpacing.xl)

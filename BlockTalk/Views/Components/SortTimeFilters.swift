@@ -136,8 +136,8 @@ extension PostSort {
         switch self {
         case .newest: return "Newest"
         case .oldest: return "Oldest"
-        case .mostLiked: return "Most liked"
-        case .mostDisliked: return "Most disliked"
+        case .mostLiked: return "Most upvoted"
+        case .mostDisliked: return "Most downvoted"
         }
     }
 }

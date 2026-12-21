@@ -174,7 +174,7 @@ struct ProfileCreationView: View {
                 .font(BTFont.display(size: 30))
                 .foregroundStyle(Color.btText)
                 .tracking(-0.6)
-            Text("Pick your home neighborhood. It's your badge and the feed you land in.")
+            Text("Pick your home neighborhood. It's your badge and the feed you land in. You can change it later in Settings, once every 90 days.")
                 .font(BTFont.body(size: 14))
                 .foregroundStyle(Color.btText2)
                 .lineSpacing(3)
@@ -684,6 +684,8 @@ struct UsernameCreationView: View {
                 }
 
                 appState.currentUser = user
+                // Without this, Settings says "Not set" until the next launch.
+                appState.homeNeighborhood = resolvedHood
                 appState.viewingNeighborhood = resolvedHood
                 // Do NOT seed physicalNeighborhood from the picked home — it's GPS-only,
                 // so a new user can only post once GPS confirms where they physically are.

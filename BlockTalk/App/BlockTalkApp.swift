@@ -215,7 +215,7 @@ struct BlockTalkApp: App {
                 .onChange(of: appState.selectedTab) { _, _ in appState.openedPost = nil }
             }
             .onOpenURL { url in handleDeepLink(url) }
-            // The "turn on notifications?" ask when the app opens (see offerPushAtOpen).
+            // Simulator demo of the "turn on notifications?" sheet (see offerPushAtOpen).
             .sheet(isPresented: $showOpenPushAsk) { PushPermissionSheet(general: true) }
             // Keep the notification list fresh while the app is open, so the You
             // badge moves and new rows become banners without waiting for a relaunch.
@@ -305,30 +305,22 @@ struct BlockTalkApp: App {
         }
     }
 
-    /// From the second session on, opening the app is one of the moments it may
-    /// offer push, so people who only read are asked too. Same pace as the asks
-    /// after a post, reply or vote (see PushAskThrottle).
+    /// Opening the app never offers push: the ask only follows something the
+    /// person did (a post, reply, vote or bell tap; see PushAskThrottle). This
+    /// is only the simulator demo of the sheet.
     private func offerPushAtOpen() {
+        #if DEBUG
+        // -pushAskDemo shows the sheet in the simulator; add -pushAskRefused
+        // for the version shown after the iPhone pop-up was refused.
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("-pushAskDemo") else { return }
         Task {
             // Let the launch settle and the phone's permission be re-read first.
             try? await Task.sleep(for: .seconds(2.5))
-            #if DEBUG
-            // -pushAskDemo shows the sheet in the simulator; add -pushAskRefused
-            // for the version shown after the iPhone pop-up was refused.
-            let args = ProcessInfo.processInfo.arguments
-            if args.contains("-pushAskDemo") {
-                if args.contains("-pushAskRefused") { pushManager.permissionState = .denied }
-                showOpenPushAsk = true
-                return
-            }
-            if FeedDemo.isOn { return }
-            #endif
-            guard scenePhase == .active, appState.stage == .app, appState.currentUser != nil,
-                  appState.openedPost == nil,
-                  PushAskThrottle.shouldAsk(after: .open, state: pushManager.permissionState) else { return }
-            PushAskThrottle.markAsked()
+            if args.contains("-pushAskRefused") { pushManager.permissionState = .denied }
             showOpenPushAsk = true
         }
+        #endif
     }
 
     /// Route an incoming link to the post it points at.
@@ -387,6 +379,10 @@ struct BlockTalkApp: App {
                 appState.viewingNeighborhood = FeedDemo.neighborhoods[1]
             }
             if ProcessInfo.processInfo.arguments.contains("-feedDemoDiscover") { appState.selectedTab = 2 }
+            if ProcessInfo.processInfo.arguments.contains("-feedDemoYou") { appState.selectedTab = 3 }
+            if ProcessInfo.processInfo.arguments.contains("-feedDemoDrop") { appState.selectedTab = 1 }
+            // Standing in the home neighborhood, so the compose bar is there to tap.
+            appState.physicalNeighborhood = FeedDemo.home
             appState.hasResolvedInitialNeighborhood = true
             appState.stage = .app
             return

@@ -17,6 +17,8 @@ struct MapTabView: View {
     @Environment(NeighborhoodCache.self) private var neighborhoodCache
     @State private var viewModel = MapViewModel()
     @State private var showComposeForPin = false
+    /// The one-time "every pin is a post" explainer.
+    @AppStorage("hasSeenMapPinsTip") private var hasSeenMapPinsTip = false
     // Unified drop mode: the place being composed to (a tagged business, if the
     // user searched one) plus the in-drop search bar's own state.
     @State private var composePlace: TaggedPlace?
@@ -59,6 +61,11 @@ struct MapTabView: View {
     /// The exact spot confirmed with "Drop pin here", captured BEFORE leaving
     /// drop mode (which clears the reticle) so compose always gets it.
     @State private var confirmedDropCoordinate: CLLocationCoordinate2D?
+    /// Drop mode was opened from compose's "Drop a pin": the person has already
+    /// written something, so the button returns them to it ("Use this spot").
+    @State private var dropFromCompose = false
+    /// Carried into compose so it can say "STEP 2 OF 2" for the map-first flow.
+    @State private var composeFromMapFlow = false
     @State private var reticleZoomToggle = false
     /// The polygon the user is physically standing in, captured when drop mode starts.
     /// The pin must land inside THIS polygon — a true geometric fence that doesn't
@@ -315,6 +322,31 @@ struct MapTabView: View {
                                 .clipShape(Capsule())
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                         }
+
+                        // Pins failed to load: say so, with a way to try again,
+                        // so it does not pass for an empty map.
+                        if viewModel.pinsLoadFailed {
+                            Button {
+                                Task { await viewModel.loadAllPins() }
+                            } label: {
+                                Text("Couldn't load pins. Tap to retry.")
+                                    .font(BTFont.bodySemibold(size: 12.5))
+                                    .foregroundStyle(Color.btWarn)
+                                    .padding(.horizontal, BTSpacing.lg)
+                                    .frame(minHeight: 44)
+                                    .background(Color.btSurface.opacity(0.96))
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(Color.btWarn.opacity(0.5), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        // One-time explainer for what the pins are.
+                        if !hasSeenMapPinsTip {
+                            mapPinsTip
+                                .padding(.horizontal, BTSpacing.lg)
+                                .transition(.opacity)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, BTSpacing.sm)
@@ -328,15 +360,16 @@ struct MapTabView: View {
             if viewModel.isDropMode {
                 VStack {
                     Spacer()
-                    HStack(spacing: BTSpacing.lg) {
+                    HStack(spacing: BTSpacing.md) {
                         Button {
                             viewModel.cancelDrop()
                             resetDropSearch()
+                            dropFromCompose = false
                         } label: {
                             Text("Cancel")
                                 .font(BTFont.bodySemibold(size: 15))
                                 .foregroundStyle(Color.btText)
-                                .frame(maxWidth: .infinity)
+                                .frame(width: 96)
                                 .padding(.vertical, BTSpacing.md)
                                 .background(Color.btSurface)
                                 .cornerRadius(BTRadius.md)
@@ -352,12 +385,16 @@ struct MapTabView: View {
                             // posting — that stranded the user in the drop overlay.
                             guard dropInRange, reticleReady else { return }
                             confirmedDropCoordinate = effectiveDropCoordinate
-                            composePlace = dropTaggedPlace   // nil → plain corner pin
+                            composePlace = dropTaggedPlace   // nil → plain pin
+                            composeFromMapFlow = !dropFromCompose
+                            dropFromCompose = false
                             showComposeForPin = true
                             viewModel.cancelDrop()
                             resetDropSearch()
                         } label: {
-                            Text(!reticleReady ? "Placing pin..." : dropInRange ? "Drop pin here" : "Out of range")
+                            Text(dropButtonTitle)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                                 .font(BTFont.bodySemibold(size: 15))
                                 .foregroundStyle(dropInRange && reticleReady ? Color.btBg : Color.btText3)
                                 .frame(maxWidth: .infinity)
@@ -367,7 +404,34 @@ struct MapTabView: View {
                         }
                         .disabled(!dropInRange || !reticleReady)
                     }
-                    .padding(.horizontal, BTSpacing.xxl)
+                    .padding(.horizontal, BTSpacing.lg)
+                    .padding(.bottom, BTSpacing.xxxl)
+                }
+            }
+
+            // Locate button: the way back after panning away. Hidden while
+            // picking a spot (the crosshair owns the map then) and while the
+            // neighborhood card is up (it spans the width).
+            if !viewModel.isDropMode, selectedNeighborhood == nil,
+               locationService.currentLocation != nil {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Button { recenterOnUser() } label: {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.btHouse)
+                                .frame(width: 44, height: 44)
+                                .background(Color.btSurface.opacity(0.96))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Color.btLine, lineWidth: 1))
+                                .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Go to my location")
+                    }
+                    .padding(.trailing, BTSpacing.lg)
                     .padding(.bottom, BTSpacing.xxxl)
                 }
             }
@@ -392,7 +456,7 @@ struct MapTabView: View {
                                 HStack(spacing: BTSpacing.sm) {
                                     Image(systemName: "plus")
                                         .font(.system(size: 15, weight: .bold))
-                                    Text("Drop a thought")
+                                    Text("Post on the map")
                                         .font(BTFont.bodySemibold(size: 14))
                                 }
                                 .foregroundStyle(Color.btOnAccent)
@@ -473,14 +537,16 @@ struct MapTabView: View {
                     postingNeighborhood: appState.physicalNeighborhood ?? locationService.currentNeighborhood,
                     pinDropLocation: place.coordinate,
                     pinCornerName: snappedCorner(place.coordinate),
-                    initialPlace: place
+                    initialPlace: place,
+                    stepLabel: composeFromMapFlow ? "STEP 2 OF 2" : nil
                 )
             } else {
                 // Crosshair drop: pin the exact reticle spot.
                 ComposeView(
                     postingNeighborhood: appState.physicalNeighborhood ?? locationService.currentNeighborhood,
                     pinDropLocation: dropAt,
-                    pinCornerName: snappedCorner(dropAt)
+                    pinCornerName: snappedCorner(dropAt),
+                    stepLabel: composeFromMapFlow ? "STEP 2 OF 2" : nil
                 )
             }
         }
@@ -532,6 +598,10 @@ struct MapTabView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
+        // Coming back to the Map tab picks up pins dropped since it was built.
+        .onChange(of: appState.selectedTab) { _, tab in
+            if tab == 1 { Task { await viewModel.loadAllPins() } }
+        }
         // Fires when the flag flips while the Map tab is already alive.
         .onChange(of: appState.pendingPinPlacement) { _, pending in
             if pending { enterDropFromCompose() }
@@ -562,6 +632,13 @@ struct MapTabView: View {
         }
         .task {
             polygons = NeighborhoodPolygonLoader.load()
+            #if DEBUG
+            // Simulator demo: open straight into picking a spot.
+            if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoDrop") {
+                try? await Task.sleep(for: .seconds(1.5))
+                enterCrosshairDrop()
+            }
+            #endif
             // Also handle the case where the Map tab is being created for the
             // first time by this very hand-off — onChange never saw the flip,
             // so honor the pending request as soon as the polygons are ready.
@@ -592,6 +669,17 @@ struct MapTabView: View {
         withAnimation(.easeInOut(duration: 0.5)) { cameraPosition = .region(region) }
     }
 
+    /// The locate button: fly back to where the person is standing.
+    private func recenterOnUser() {
+        guard let here = locationService.currentLocation else { return }
+        selectedNeighborhood = nil
+        didCenterOnUser = true
+        let region = MKCoordinateRegion(
+            center: here,
+            span: MKCoordinateSpan(latitudeDelta: 0.022, longitudeDelta: 0.018))
+        withAnimation(.easeInOut(duration: 0.5)) { cameraPosition = .region(region) }
+    }
+
     private func goToPin(_ pin: Pin) {
         selectedNeighborhood = nil
         viewModel.cancelDrop()
@@ -610,6 +698,7 @@ struct MapTabView: View {
     /// Enter drop mode in response to the compose → "drop a pin" hand-off.
     private func enterDropFromCompose() {
         enterCrosshairDrop()
+        dropFromCompose = true
         appState.pendingPinPlacement = false
     }
 
@@ -694,7 +783,7 @@ struct MapTabView: View {
         HStack(spacing: BTSpacing.sm) {
             HStack(spacing: BTSpacing.sm) {
                 Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(Color.btText3)
-                TextField("Search a place near you", text: $dropSearchQuery)
+                TextField("Search for a place", text: $dropSearchQuery)
                     .font(BTFont.body(size: 15)).foregroundStyle(Color.btText)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.words)
@@ -729,7 +818,7 @@ struct MapTabView: View {
                 ProgressView().tint(Color.btText3)
                     .frame(maxWidth: .infinity).padding(.vertical, BTSpacing.lg)
             } else if dropSearchResults.isEmpty {
-                Text(dropSearchQuery.isEmpty ? "Search a place to pin it." : "No places found near you.")
+                Text(dropSearchQuery.isEmpty ? "Search for a place to pin your post to." : "No places found near you.")
                     .font(BTFont.body(size: 12)).foregroundStyle(Color.btText3)
                     .frame(maxWidth: .infinity).padding(.vertical, BTSpacing.lg)
             } else {
@@ -747,7 +836,7 @@ struct MapTabView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(place.name).font(BTFont.bodySemibold(size: 14))
                                             .foregroundStyle(Color.btText).lineLimit(1)
-                                        Text(ok ? place.category : "\(place.category) · out of range")
+                                        Text(ok ? place.category : "\(place.category) · outside your neighborhood")
                                             .font(BTFont.mono(size: 10))
                                             .foregroundStyle(ok ? Color.btText3 : Color.btWarn)
                                     }
@@ -862,45 +951,98 @@ struct MapTabView: View {
         return nil
     }
 
+    private var mapPinsTip: some View {
+        HStack(alignment: .top, spacing: BTSpacing.sm) {
+            Image(systemName: "mappin.and.ellipse")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.btLime)
+                .padding(.top, 1)
+            (Text("Every pin is a post. ").font(BTFont.bodySemibold(size: 12.5)).foregroundColor(.btText)
+             + Text("Tap one to read it, or add your own.")
+                .font(BTFont.body(size: 12.5)).foregroundColor(.btText2))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: BTSpacing.sm)
+            Button {
+                withAnimation { hasSeenMapPinsTip = true }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.btText3)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, BTSpacing.md)
+        .padding(.vertical, BTSpacing.sm)
+        .background(Color.btSurface2.opacity(0.97))
+        .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLime.opacity(0.35), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
+    }
+
+    /// What the confirm button says: it names the next step, not the mechanics.
+    private var dropButtonTitle: String {
+        if !reticleReady { return "Placing pin..." }
+        if !dropInRange { return "Too far" }
+        if dropFromCompose { return "Use this spot" }
+        if let place = dropTaggedPlace { return "Next: post at \(place.name)" }
+        return "Next: write your post"
+    }
+
+    private static let outOfRangeNote = "You can only post in the neighborhood you're in."
+
+    /// The panel under the search bar in drop mode: what this step is, how to
+    /// do it, and where the pin is sitting right now.
     private var dropModePill: some View {
         let corner = snappedCorner(dropCoordinate)
-        let inRange = dropInRange
-        return VStack(spacing: 3) {
+        // Until the pin has settled there is nothing to judge, so don't flash
+        // "Too far" while it is still being placed.
+        let inRange = dropInRange || !reticleReady
+        return VStack(spacing: 4) {
+            if !dropFromCompose {
+                Text("STEP 1 OF 2")
+                    .font(BTFont.monoBold(size: 9.5)).tracking(1)
+                    .foregroundStyle(Color.btText3)
+            }
             if let place = dropTaggedPlace {
-                // A business was searched → the reticle is on it, tag attached.
+                // A place was searched → the reticle is on it, tag attached.
                 HStack(spacing: BTSpacing.xs) {
-                    Image(systemName: place.symbol).font(.system(size: 11)).foregroundStyle(Color.btHouse)
-                    Text(place.name.uppercased())
-                        .font(BTFont.monoBold(size: 11)).tracking(0.6)
+                    Image(systemName: place.symbol).font(.system(size: 12)).foregroundStyle(Color.btHouse)
+                    Text(place.name)
+                        .font(BTFont.bodySemibold(size: 15))
                         .foregroundStyle(Color.btText).lineLimit(1)
                     Button { dropTaggedPlace = nil } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(Color.btText3)
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(Color.btText3)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(place.name)")
                 }
-                Text(inRange ? "tap Drop pin here to post"
-                             : "too far from where you are. pins stay within a block of you")
-                    .font(BTFont.body(size: 11))
-                    .foregroundStyle(inRange ? Color.btText2 : Color.btWarn.opacity(0.85))
+                Text(inRange ? "Your post will be pinned here." : "Too far. " + Self.outOfRangeNote)
+                    .font(BTFont.body(size: 12.5))
+                    .foregroundStyle(inRange ? Color.btText2 : Color.btWarn)
                     .multilineTextAlignment(.center)
             } else {
-                BTIconLabel(icon: .pin, title: inRange ? "SELECT A LOCATION" : "OUT OF RANGE", iconSize: 12, spacing: 5)
-                    .font(BTFont.monoBold(size: 11.5))
-                    .tracking(0.8)
+                BTIconLabel(icon: .pin, title: inRange ? "Where is this about?" : "Too far", iconSize: 13, spacing: 5)
+                    .font(BTFont.bodySemibold(size: 15))
                     .foregroundStyle(inRange ? Color.btText : Color.btWarn)
-                Text(inRange
-                     ? (corner ?? "drag the map, or search a place above")
-                     : "too far from where you are. pins stay within a block of you")
-                    .font(inRange && corner != nil ? BTFont.monoBold(size: 11) : BTFont.body(size: 11))
-                    .foregroundStyle(inRange && corner != nil ? Color.btLime : (inRange ? Color.btText2 : Color.btWarn.opacity(0.85)))
+                Text(inRange ? "Move the map to the spot, or search for a place." : Self.outOfRangeNote)
+                    .font(BTFont.body(size: 12.5))
+                    .foregroundStyle(inRange ? Color.btText2 : Color.btWarn)
                     .multilineTextAlignment(.center)
+                if inRange, let corner {
+                    Text(corner)
+                        .font(BTFont.monoBold(size: 11))
+                        .foregroundStyle(Color.btLime)
+                        .lineLimit(1)
+                }
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, BTSpacing.lg)
-        .padding(.vertical, BTSpacing.sm)
-        // Solid dark pill so it stays legible over the map; the orange text +
-        // border carry the out-of-range warning.
+        .padding(.vertical, BTSpacing.md)
+        // Solid dark panel so it stays legible over the map; the orange text +
+        // border carry the too-far warning.
         .background(Color.btSurface.opacity(0.96))
         .overlay(
             RoundedRectangle(cornerRadius: BTRadius.lg)

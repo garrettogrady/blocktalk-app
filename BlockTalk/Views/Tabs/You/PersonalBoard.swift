@@ -56,7 +56,7 @@ struct PersonalBoard: View {
                 LazyVStack(spacing: 0) {
                     ForEach(posts) { post in
                         NavigationLink(value: post) {
-                            PostCard(post: post)
+                            PostCard(post: post, photoOpensPost: true)
                         }
                         .buttonStyle(.plain)
                         Divider().background(Color.btLine)

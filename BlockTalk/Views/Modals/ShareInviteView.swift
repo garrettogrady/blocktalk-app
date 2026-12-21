@@ -131,12 +131,16 @@ struct ShareInviteView: View {
         .cornerRadius(BTRadius.md)
     }
 
+    /// The App Store page, so a friend taps straight to the right app instead
+    /// of searching for it.
+    private static let appStoreLink = "https://apps.apple.com/us/app/blocktalk-nyc/id6756016069"
+
     private func shareMessage(for code: String) -> String {
         """
         Join me on BlockTalk, the anonymous, hyperlocal app for NYC neighborhoods. \
         Talk about where you actually are.
 
-        1. Download BlockTalk from the App Store
+        1. Get the app: \(Self.appStoreLink)
         2. Sign in with Apple
         3. Enter this invite code: \(code)
 
@@ -149,7 +153,7 @@ struct ShareInviteView: View {
         Join me on BlockTalk, the anonymous, hyperlocal app for NYC neighborhoods. \
         Talk about where you actually are.
 
-        1. Download BlockTalk from the App Store
+        1. Get the app: \(Self.appStoreLink)
         2. Sign in with Apple
 
         See you on the block!

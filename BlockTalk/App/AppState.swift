@@ -241,6 +241,13 @@ final class NotificationStore {
     var unreadCount: Int { items.filter(\.unread).count }
 
     func load(userId: UUID) async {
+        #if DEBUG
+        // Sample rows for the simulator demo (no account, no database).
+        if FeedDemo.isOn {
+            if !hasBaseline { items = FeedDemo.notifications; hasBaseline = true }
+            return
+        }
+        #endif
         do {
             let fetched: [BTNotification] = try await supabase.from("notifications")
                 .select()

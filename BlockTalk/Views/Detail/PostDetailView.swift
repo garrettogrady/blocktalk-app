@@ -122,6 +122,27 @@ struct PostDetailView: View {
                             }
                         }
 
+                        // Loading, failed and empty: never a blank area under a
+                        // post that says it has replies.
+                        if viewModel.replies.isEmpty {
+                            if viewModel.isLoading {
+                                ProgressView().tint(Color.btText3)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, BTSpacing.xxl)
+                            } else if viewModel.error != nil {
+                                LoadErrorView(message: "Couldn't load replies. Check your connection and try again.") {
+                                    Task { await viewModel.loadReplies(for: post) }
+                                }
+                                .padding(.top, BTSpacing.xl)
+                            } else if viewModel.hasLoadedReplies {
+                                Text("No replies yet. Be the first.")
+                                    .font(BTFont.body(size: 14))
+                                    .foregroundStyle(Color.btText3)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, BTSpacing.xxl)
+                            }
+                        }
+
                         // Bottom spacer for reply bar
                         Spacer(minLength: 100)
                     }
@@ -132,6 +153,8 @@ struct PostDetailView: View {
                 await viewModel.loadReplies(for: post)
             }
             .onChange(of: focusReplyId) { _, id in scrollToFocus(id, proxy) }
+            // A reply you just sent can land far down a long thread: go to it.
+            .onChange(of: viewModel.justPostedId) { _, id in scrollToFocus(id, proxy) }
             }
 
             // Reply compose bar — only for a live post; a moderated post has
@@ -412,7 +435,7 @@ struct SharedPostView: View {
 
                     if post.replyCount > 0 {
                         (Text("\(post.replyCount) ").font(BTFont.monoBold(size: 13)).foregroundColor(.btText)
-                         + Text("people replied on this block.").font(BTFont.body(size: 13)).foregroundColor(.btText2))
+                         + Text(post.replyCount == 1 ? "person replied on this block." : "people replied on this block.").font(BTFont.body(size: 13)).foregroundColor(.btText2))
                             .padding(.horizontal, BTSpacing.lg)
                     }
                 }

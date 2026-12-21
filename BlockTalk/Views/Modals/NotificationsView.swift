@@ -11,6 +11,15 @@ struct NotificationsView: View {
 
     private var notifications: [BTNotification] { store.items }
 
+    /// What was unread when the page opened. Opening the page marks everything
+    /// read (so the badge clears), and this keeps those rows under "New" with
+    /// their dots for as long as the page stays up.
+    @State private var newIds: Set<UUID> = []
+
+    private func isNew(_ n: BTNotification) -> Bool { n.unread || newIds.contains(n.id) }
+    private var newRows: [BTNotification] { notifications.filter(isNew) }
+    private var earlierRows: [BTNotification] { notifications.filter { !isNew($0) } }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -18,14 +27,13 @@ struct NotificationsView: View {
                     emptyState
                 } else {
                     List {
-                        ForEach(notifications) { notification in
-                            // A row tap (not a Button) — a Button label inside a List
-                            // renders its Text underlined/tinted; a plain row + tap
-                            // gesture keeps the copy clean.
-                            notificationRow(notification)
-                                .onTapGesture { open(notification) }
-                                .listRowBackground(rowBackground(notification))
-                                .listRowSeparatorTint(Color.btLine)
+                        if !newRows.isEmpty {
+                            sectionHeader("NEW")
+                            rows(newRows)
+                        }
+                        if !earlierRows.isEmpty {
+                            if !newRows.isEmpty { sectionHeader("EARLIER") }
+                            rows(earlierRows)
                         }
                     }
                     .listStyle(.plain)
@@ -48,14 +56,33 @@ struct NotificationsView: View {
                     Button("Done") { dismiss() }
                         .foregroundStyle(Color.btText2)
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Mark all read") {
-                        markAllRead()
-                    }
-                    .font(BTFont.body(size: 14))
-                    .foregroundStyle(Color.btLime)
-                }
             }
+            .onAppear {
+                newIds.formUnion(notifications.filter(\.unread).map(\.id))
+                if !newIds.isEmpty { markAllRead() }
+            }
+        }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(BTFont.monoBold(size: 10))
+            .tracking(1)
+            .foregroundStyle(Color.btText3)
+            .listRowBackground(Color.btBg)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 14, leading: BTSpacing.lg, bottom: 2, trailing: BTSpacing.lg))
+    }
+
+    private func rows(_ list: [BTNotification]) -> some View {
+        ForEach(list) { notification in
+            // A row tap (not a Button) — a Button label inside a List
+            // renders its Text underlined/tinted; a plain row + tap
+            // gesture keeps the copy clean.
+            notificationRow(notification)
+                .onTapGesture { open(notification) }
+                .listRowBackground(rowBackground(notification))
+                .listRowSeparatorTint(Color.btLine)
         }
     }
 
@@ -73,83 +100,59 @@ struct NotificationsView: View {
                     Rectangle().fill(tier.color).frame(width: 3)
                 }
         } else {
-            notification.unread ? Color.btSurface2 : Color.btBg
+            // Unread is carried by the dot alone.
+            Color.btBg
         }
     }
 
+    /// Two lines: what happened (with the time at the right), then the preview.
+    /// The whole row is the tap target, so no chevron and no icon.
     private func notificationRow(_ notification: BTNotification) -> some View {
         HStack(alignment: .top, spacing: BTSpacing.md) {
-            // Unread indicator
-            if notification.unread {
-                Circle()
-                    .fill(notification.authorityLevel?.tier.color ?? Color.btLime)
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 6)
-            } else {
-                Spacer().frame(width: 8)
-            }
+            Circle()
+                .fill(isNew(notification) ? (notification.authorityLevel?.tier.color ?? Color.btLime) : Color.clear)
+                .frame(width: 8, height: 8)
+                .padding(.top, 6)
 
-            // Icon based on kind
-            notificationIcon(notification)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: BTSpacing.xs) {
-                Text(notification.title)
-                    .font(BTFont.bodySemibold(size: 14))
-                    .foregroundStyle(Color.btText)
-
-                if let preview = notification.preview {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: BTSpacing.sm) {
+                    titleText(notification)
+                        .font(BTFont.bodySemibold(size: 14))
+                        .lineLimit(2)
+                    Spacer(minLength: BTSpacing.sm)
+                    if let createdAt = notification.createdAt {
+                        Text(RelativeTime.short(since: createdAt))
+                            .font(BTFont.body(size: 12))
+                            .foregroundStyle(Color.btText3)
+                    }
+                }
+                if let preview = notification.preview, !preview.isEmpty {
                     Text(preview)
                         .font(BTFont.body(size: 13))
                         .foregroundStyle(Color.btText2)
-                        .lineLimit(2)
+                        .lineLimit(1)
                 }
-
-                if let createdAt = notification.createdAt {
-                    Text(timeAgo(createdAt))
-                        .font(BTFont.body(size: 11))
-                        .foregroundStyle(Color.btText3)
-                }
-            }
-
-            Spacer()
-
-            // Only notifications tied to a post (or a level-up) can be opened.
-            if notification.relatedPostId != nil || notification.kind == "authority" {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.btText3)
-                    .padding(.top, 4)
             }
         }
         .contentShape(Rectangle())
         .padding(.vertical, BTSpacing.xs)
     }
 
-    @ViewBuilder
-    private func notificationIcon(_ notification: BTNotification) -> some View {
-        switch notification.kind {
-        case "authority":
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(notification.authorityLevel?.tier.color ?? Color.btLime)
-        case "reply":
-            Image(systemName: "arrowshape.turn.up.left.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.btLime)
-        case "vote":
-            Image(systemName: "arrow.up.circle.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.btLime)
-        case "moderation":
-            Image(systemName: "exclamationmark.shield.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.btWarn)
-        default:
-            Image(systemName: "bell.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.btText3)
+    /// The title, with a leading @name in lime so the eye finds who it was.
+    /// Moderation notices are orange and level-ups take their tier's color.
+    private func titleText(_ notification: BTNotification) -> Text {
+        let title = notification.title
+        if notification.kind == "moderation" {
+            return Text(title).foregroundColor(.btWarn)
         }
+        if let level = notification.authorityLevel {
+            return Text(title).foregroundColor(level.tier.color)
+        }
+        if title.hasPrefix("@"), let space = title.firstIndex(of: " ") {
+            return Text(String(title[..<space])).foregroundColor(.btLime)
+                + Text(String(title[space...])).foregroundColor(.btText)
+        }
+        return Text(title).foregroundColor(.btText)
     }
 
     private var emptyState: some View {
@@ -215,9 +218,6 @@ struct NotificationsView: View {
         }
     }
 
-    private func timeAgo(_ date: Date) -> String {
-        RelativeTime.long(since: date)
-    }
 }
 
 // MARK: - In-app banner

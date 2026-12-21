@@ -196,6 +196,25 @@ enum FeedDemo {
 
     static func neighborhood(id: UUID) -> Neighborhood? { neighborhoods.first { $0.id == id } }
 
+    /// Sample notifications for the You tab and the notifications page.
+    /// -feedDemoAllRead starts them read.
+    static var notifications: [BTNotification] {
+        let read = ProcessInfo.processInfo.arguments.contains("-feedDemoAllRead")
+        let post = UUID(uuidString: "00000000-0000-0000-0001-000000000000")
+        let rows: [(String, String, String, Bool, Double)] = [
+            ("reply", "@quietpigeon replied to your post", "I think they're renovating, saw a permit in the window", true, 4),
+            ("vote", "2 people upvoted your post", "Is the bodega on Clinton and Rivington closed for good", true, 20),
+            ("reply", "@delancey_dan replied to your comment", "Same, I waited 40 minutes last Sunday", true, 60),
+            ("weekly_prompt", "This week's prompt is live", "What's the most underrated block in your neighborhood?", false, 2 * 1440),
+            ("vote", "Someone upvoted your comment", "The sax guy is there every Friday", false, 3 * 1440),
+        ]
+        return rows.map { r in
+            BTNotification(id: UUID(), userId: user.id, kind: r.0, title: r.1, preview: r.2,
+                           unread: r.3 && !read, relatedPostId: r.0 == "weekly_prompt" ? nil : post,
+                           createdAt: Date().addingTimeInterval(-r.4 * 60))
+        }
+    }
+
     /// (neighborhood index, author, author's home code, hours ago, score, replies, text)
     private static let rows: [(Int, String, String, Double, Int, Int, String)] = [
         (0, "horsin_around", "MURRAY", 2, 6, 1, "Bar on Essex serves drinks in mugs. Ancient pics on the walls, a nice touch."),

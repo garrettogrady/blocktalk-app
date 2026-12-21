@@ -340,20 +340,17 @@ final class PushAskThrottleTests: XCTestCase {
         XCTAssertFalse(ask(.bell, later.addingTimeInterval(60), .denied))
     }
 
-    func testOpeningTheAppAsksOnlyFromTheSecondSession() {
+    func testSessionsStartAfterHalfAnHourAway() {
         let (defaults, cleanup) = scratch()
         defer { cleanup() }
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(PushAskThrottle.noteActive(now: start, defaults: defaults), 1)
-        XCTAssertFalse(PushAskThrottle.shouldAsk(after: .open, state: .undetermined, now: start, defaults: defaults))
         // A short trip away is the same session.
         PushAskThrottle.noteBackground(now: start.addingTimeInterval(60), defaults: defaults)
         XCTAssertEqual(PushAskThrottle.noteActive(now: start.addingTimeInterval(300), defaults: defaults), 1)
         // Half an hour away starts a new one.
         PushAskThrottle.noteBackground(now: start.addingTimeInterval(600), defaults: defaults)
         XCTAssertEqual(PushAskThrottle.noteActive(now: start.addingTimeInterval(3000), defaults: defaults), 2)
-        XCTAssertTrue(PushAskThrottle.shouldAsk(after: .open, state: .undetermined,
-                                                now: start.addingTimeInterval(3000), defaults: defaults))
     }
 
     func testNeighborhoodNamesMatchAcrossSpellings() {

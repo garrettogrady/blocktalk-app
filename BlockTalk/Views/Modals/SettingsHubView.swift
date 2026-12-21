@@ -7,6 +7,17 @@ struct SettingsHubView: View {
 
     var body: some View {
         List {
+            // How the app works, first so it is easy to find.
+            Section {
+                NavigationLink {
+                    HowBlockTalkWorksView()
+                } label: {
+                    settingsRow(icon: "questionmark.circle", title: "How BlockTalk works")
+                }
+            }
+            .listRowBackground(Color.btSurface)
+            .listRowSeparatorTint(Color.btLine)
+
             // Account section
             Section {
                 NavigationLink {
@@ -392,4 +403,62 @@ enum LegalDocs {
         SettingsHubView()
     }
     .preferredColorScheme(.dark)
+}
+
+// MARK: - How BlockTalk works
+
+/// One page that explains the app: a short title and one or two sentences per
+/// idea. Reached from the top of Settings. The shorter three-point version new
+/// members see once during sign-up is HowItWorksView (ToneRulesView.swift).
+struct HowBlockTalkWorksView: View {
+    private let steps: [(String, String)] = [
+        ("Post from where you're standing",
+         "You can only post to the neighborhood you're physically in. Reading, voting and replying work from anywhere, in any neighborhood or all of NYC."),
+        ("An alias, not your name",
+         "Everyone posts under an alias. Nobody sees your real name."),
+        ("Feed or pin",
+         "A regular post goes to your neighborhood's feed. Drop a pin to put it on the map too, anywhere in the neighborhood you're in. You can also add the place it's about."),
+        ("Reply, vote, follow",
+         "Upvote what's good, downvote what isn't. Replying follows the thread for you. Tap the bell on any post to follow it without replying."),
+        ("The weekly prompt",
+         "One question a week for the whole city. Answer it from anywhere in NYC."),
+        ("Authority",
+         "You earn aura when people upvote and reply to what you post. Aura raises your level, shown next to your alias."),
+        ("Invite only",
+         "Everyone here was invited by someone. Make codes for your neighbors in Settings, under Invite Friends."),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .top, spacing: BTSpacing.md) {
+                        Text("\(index + 1)")
+                            .font(BTFont.monoBold(size: 13))
+                            .foregroundStyle(Color.btLime)
+                            .frame(width: 18, alignment: .leading)
+                            .padding(.top, 2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(step.0)
+                                .font(BTFont.bodySemibold(size: 16))
+                                .foregroundStyle(Color.btText)
+                            Text(step.1)
+                                .font(BTFont.body(size: 14))
+                                .foregroundStyle(Color.btText2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, BTSpacing.lg)
+                    if index < steps.count - 1 {
+                        Divider().background(Color.btLine)
+                    }
+                }
+            }
+            .padding(.horizontal, BTSpacing.lg)
+        }
+        .background(Color.btBg)
+        .navigationTitle("How BlockTalk works")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+    }
 }

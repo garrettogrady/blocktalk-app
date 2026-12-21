@@ -264,8 +264,8 @@ struct NewPost: Encodable {
 enum PostSort: String, CaseIterable {
     case newest = "Newest Posts"
     case oldest = "Oldest Posts"
-    case mostLiked = "Most Liked"
-    case mostDisliked = "Most Disliked"
+    case mostLiked = "Most Upvoted"
+    case mostDisliked = "Most Downvoted"
 }
 
 struct DailyPromptService {

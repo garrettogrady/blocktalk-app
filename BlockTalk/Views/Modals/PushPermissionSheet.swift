@@ -3,8 +3,7 @@ import SwiftUI
 struct PushPermissionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    /// Shown after a vote or at app open, where "when people reply" would not
-    /// make sense yet.
+    /// Shown after a vote, where "when people reply" would not make sense yet.
     var general = false
     /// iOS only ever shows its own pop-up once. If the person refused it, the
     /// only way back is the Settings app, so the sheet becomes directions
@@ -197,9 +196,9 @@ enum FollowToast {
 
 /// One rule for when the app offers to turn on push.
 ///
-/// Moments: right after a post, a reply or a vote, and when the app opens from
-/// the second session on (so people who only read get asked too). The pace
-/// starts firm and eases off, counted from the day of the first ask:
+/// Moments: right after a post, a reply or a vote. Never just for opening the
+/// app. The pace starts firm and eases off, counted from the day of the first
+/// ask:
 ///
 ///   days 1 to 3    once a session, at most twice a day
 ///   days 4 to 10   once a day
@@ -211,7 +210,7 @@ enum FollowToast {
 /// person has just said they want to be notified. The "Push notifications are off" row on the
 /// You tab is always there.
 enum PushAskThrottle {
-    enum Trigger { case post, reply, vote, bell, open }
+    enum Trigger { case post, reply, vote, bell }
 
     private static let lastKey = "push.lastReplyAsk"
     private static let firstKey = "push.firstAsk"
@@ -259,8 +258,6 @@ enum PushAskThrottle {
         guard state != .granted else { return false }
         // A bell tap on a refused phone gets its own "open Settings" alert.
         if trigger == .bell { return state == .undetermined }
-        // Never greet someone with this on their very first visit.
-        if trigger == .open, session(defaults: defaults) < 2 { return false }
 
         guard let last = defaults.object(forKey: lastKey) as? Date else { return true }
         let first = defaults.object(forKey: firstKey) as? Date ?? last

@@ -178,7 +178,7 @@ struct SearchView: View {
 
                     ForEach(viewModel.results.filter { !blockStore.isBlocked($0.userId) }) { post in
                         NavigationLink(value: post) {
-                            PostCard(post: post)
+                            PostCard(post: post, photoOpensPost: true)
                         }
                         .buttonStyle(.plain)
                         Divider().background(Color.btLine)

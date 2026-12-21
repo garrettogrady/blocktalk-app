@@ -106,7 +106,9 @@ struct InviteCodeView: View {
             error = "Not signed in. Please restart the app."
             return
         }
-        let trimmed = code.trimmingCharacters(in: .whitespaces).uppercased()
+        // Spaces anywhere and lower case are fine: a code read out loud or
+        // pasted from a text should still work.
+        let trimmed = code.uppercased().filter { !$0.isWhitespace }
         guard !trimmed.isEmpty else { return }
 
         isValidating = true
@@ -124,7 +126,7 @@ struct InviteCodeView: View {
                     if result {
                         appState.advanceTo(.how)
                     } else {
-                        error = "Invalid or already used code."
+                        error = "That code didn't work. Check for typos, or ask whoever invited you for a new one. Each code works once."
                     }
                 }
             } catch {
