@@ -120,6 +120,7 @@ struct ReplyNode: View {
                             score: reply.score,
                             upvoteCount: reply.upvoteCount,
                             downvoteCount: reply.downvoteCount,
+                            targetId: reply.id,
                             onUpvote: {
                                 onVote?(reply.id, 1)
                             },

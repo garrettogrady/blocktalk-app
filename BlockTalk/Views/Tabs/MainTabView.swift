@@ -27,6 +27,10 @@ struct MainTabView: View {
         .tint(Color.btLime)
         .toolbarBackground(Color.btBg, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        // So the vote arrows show how this person already voted.
+        .task(id: appState.currentUser?.id) {
+            if let id = appState.currentUser?.id { await voteMemory.ensureLoaded(userId: id) }
+        }
     }
 }
 

@@ -8,32 +8,53 @@ struct VotePills: View {
     var score: Int
     var upvoteCount: Int
     var downvoteCount: Int
+    /// The post or reply these arrows belong to. With it, the pills remember
+    /// how you voted (see VoteMemory); without it (previews, the sign-up
+    /// sample card) they only keep the vote while the view is alive.
+    var targetId: UUID? = nil
     var onUpvote: () -> Void
     var onDownvote: () -> Void
     /// Tapping your active arrow again clears the vote — delete the row.
     var onClear: () -> Void = {}
 
-    @State private var vote: Int = 0        // -1, 0, 1
+    /// Used only when there is no targetId.
+    @State private var localVote: Int = 0
+    /// Changes made here that the counts handed in do not include yet. Reset
+    /// when fresh counts arrive, since those already contain your vote.
+    @State private var upDelta = 0
+    @State private var downDelta = 0
     @State private var hasEverVoted = false
     @State private var showPushAsk = false
 
-    private var upCount: Int { upvoteCount + (vote == 1 ? 1 : 0) }
-    private var downCount: Int { downvoteCount + (vote == -1 ? 1 : 0) }
+    /// How you voted: -1, 0 or 1.
+    private var vote: Int {
+        if let targetId { return voteMemory.votes[targetId] ?? 0 }
+        return localVote
+    }
+
+    private func setVote(_ direction: Int) {
+        if let targetId { voteMemory.set(targetId, direction) } else { localVote = direction }
+    }
+
+    private var upCount: Int { max(0, upvoteCount + upDelta) }
+    private var downCount: Int { max(0, downvoteCount + downDelta) }
+    /// Counts stay hidden until you have voted, now or on an earlier visit.
+    private var showCounts: Bool { hasEverVoted || vote != 0 }
 
     var body: some View {
         HStack(spacing: BTSpacing.xs) {
             pill(glyph: "▲", color: .btLime, active: vote == 1,
-                 count: hasEverVoted ? upCount : nil, action: tapUp)
+                 count: showCounts ? upCount : nil, action: tapUp)
             pill(glyph: "▽", color: .btPink, active: vote == -1,
-                 count: hasEverVoted ? downCount : nil, action: tapDown)
+                 count: showCounts ? downCount : nil, action: tapDown)
         }
-        .animation(.easeOut(duration: 0.16), value: hasEverVoted)
+        .animation(.easeOut(duration: 0.16), value: showCounts)
         .animation(.easeOut(duration: 0.16), value: vote)
         // When a reload delivers fresh server counts (which already include this
-        // user's persisted vote), drop the local optimistic +1 so it isn't counted
-        // twice. Counts stay visible (hasEverVoted) — only the highlight resets.
-        .onChange(of: upvoteCount) { _, _ in vote = 0 }
-        .onChange(of: downvoteCount) { _, _ in vote = 0 }
+        // user's persisted vote), drop the local adjustment so it isn't counted
+        // twice. The highlight stays: it comes from the remembered vote.
+        .onChange(of: upvoteCount) { _, _ in upDelta = 0 }
+        .onChange(of: downvoteCount) { _, _ in downDelta = 0 }
         .sheet(isPresented: $showPushAsk) { PushPermissionSheet(general: true) }
     }
 
@@ -49,13 +70,25 @@ struct VotePills: View {
 
     private func tapUp() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if vote == 1 { vote = 0; onClear() } else { vote = 1; onUpvote(); offerPushAfterVote() }
+        let was = vote
+        if was == 1 {
+            upDelta -= 1; setVote(0); onClear()
+        } else {
+            if was == -1 { downDelta -= 1 }
+            upDelta += 1; setVote(1); onUpvote(); offerPushAfterVote()
+        }
         hasEverVoted = true
     }
 
     private func tapDown() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if vote == -1 { vote = 0; onClear() } else { vote = -1; onDownvote(); offerPushAfterVote() }
+        let was = vote
+        if was == -1 {
+            downDelta -= 1; setVote(0); onClear()
+        } else {
+            if was == 1 { upDelta -= 1 }
+            downDelta += 1; setVote(-1); onDownvote(); offerPushAfterVote()
+        }
         hasEverVoted = true
     }
 
@@ -85,6 +118,68 @@ struct VotePills: View {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
+
+// MARK: - Remembering votes
+
+/// How this person has voted on posts and replies, keyed by the post or reply
+/// id. Loaded once per sign-in from the votes table (people can read their own
+/// rows) and kept current as they vote, so an arrow stays lit after a reload,
+/// on another screen, and on the next launch. Before this the vote lived only
+/// in each pill's own state and was forgotten the moment the view was rebuilt.
+@MainActor
+@Observable
+final class VoteMemory {
+    private(set) var votes: [UUID: Int] = [:]
+    private var loadedFor: UUID?
+
+    func set(_ id: UUID, _ direction: Int) {
+        if direction == 0 { votes[id] = nil } else { votes[id] = direction }
+    }
+
+    /// Load this person's votes if they are not loaded yet. A failure leaves
+    /// things as they were (arrows just start unlit) and is retried next time.
+    func ensureLoaded(userId: UUID) async {
+        guard loadedFor != userId else { return }
+        #if DEBUG
+        if FeedDemo.isOn { loadedFor = userId; return }
+        #endif
+        struct Row: Decodable {
+            let postId: UUID?
+            let replyId: UUID?
+            let direction: Int
+            enum CodingKeys: String, CodingKey {
+                case postId = "post_id"
+                case replyId = "reply_id"
+                case direction
+            }
+        }
+        do {
+            let rows: [Row] = try await supabase.from("votes")
+                .select("post_id, reply_id, direction")
+                .eq("user_id", value: userId.uuidString)
+                .order("created_at", ascending: false)
+                .limit(5000)
+                .execute()
+                .value
+            var loaded: [UUID: Int] = [:]
+            for row in rows {
+                if let id = row.postId ?? row.replyId { loaded[id] = row.direction }
+            }
+            // Keep anything voted on while the load was in flight.
+            votes = loaded.merging(votes) { _, current in current }
+            loadedFor = userId
+        } catch {
+            print("VoteMemory: failed to load votes: \(error)")
+        }
+    }
+
+    func reset() {
+        votes = [:]
+        loadedFor = nil
+    }
+}
+
+@MainActor let voteMemory = VoteMemory()
 
 #Preview {
     ZStack {

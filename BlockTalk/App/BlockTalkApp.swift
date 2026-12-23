@@ -266,6 +266,7 @@ struct BlockTalkApp: App {
                     notifications.reset()
                     bannerCenter.reset()
                     enrollments.reset()
+                    voteMemory.reset()
                     moderation.reset()
                     blockStore.reset()
                 }

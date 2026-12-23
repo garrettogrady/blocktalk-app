@@ -227,7 +227,8 @@ struct ReportModalView: View {
                 // auth.uid() = reporter_id). This is what fires the server-side
                 // report-threshold auto-moderation trigger.
                 try await PostService().report(postId: postId, reporterId: reporterId,
-                                               reason: short, freeText: free)
+                                               reason: short, freeText: free,
+                                               isReply: targetLabel == "reply")
                 Analytics.reportSubmitted(reason: short)
                 await MainActor.run {
                     onReported?(short)

@@ -64,7 +64,7 @@ struct TrendingCard: View {
 
             // Action row — matches every other post card
             HStack(spacing: 6) {
-                VotePills(score: post.score, upvoteCount: post.upvoteCount, downvoteCount: post.downvoteCount, onUpvote: { castVote(1) }, onDownvote: { castVote(-1) }, onClear: { clearVote() })
+                VotePills(score: post.score, upvoteCount: post.upvoteCount, downvoteCount: post.downvoteCount, targetId: post.id, onUpvote: { castVote(1) }, onDownvote: { castVote(-1) }, onClear: { clearVote() })
 
                 actionButton(systemName: enrollments.isEnrolled(post.id) ? "bell.fill" : "bell",
                              active: enrollments.isEnrolled(post.id), activeColor: .btLime) {

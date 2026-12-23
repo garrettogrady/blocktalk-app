@@ -227,16 +227,20 @@ struct PostService {
             .execute()
     }
 
-    func report(postId: UUID, reporterId: UUID, reason: String, freeText: String?) async throws {
+    /// Report a post, or a reply when `isReply` is true (needs script 00049:
+    /// before it, reports could only point at a post).
+    func report(postId: UUID, reporterId: UUID, reason: String, freeText: String?,
+                isReply: Bool = false) async throws {
+        let target = isReply ? "reply_id" : "post_id"
         var data: [String: String] = [
             "reporter_id": reporterId.uuidString,
-            "post_id": postId.uuidString,
+            target: postId.uuidString,
             "reason": reason,
         ]
         if let freeText { data["free_text"] = freeText }
 
         try await supabase.from("reports")
-            .upsert(data, onConflict: "reporter_id,post_id", ignoreDuplicates: true)
+            .upsert(data, onConflict: "reporter_id,\(target)", ignoreDuplicates: true)
             .execute()
     }
 }

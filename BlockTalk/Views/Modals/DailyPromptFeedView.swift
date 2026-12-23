@@ -181,7 +181,7 @@ struct DailyPromptFeedView: View {
                         .foregroundStyle(Color.btText)
                         .multilineTextAlignment(.leading)
                     HStack {
-                        Text("\(a.answerCount) answers").font(BTFont.body(size: 11)).foregroundStyle(Color.btText3)
+                        Text("\(a.answerCount) \(a.answerCount == 1 ? "answer" : "answers")").font(BTFont.body(size: 11)).foregroundStyle(Color.btText3)
                         Spacer()
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(Color.btText3)
                     }
@@ -205,6 +205,16 @@ struct DailyPromptFeedView: View {
 
     // MARK: - Data Loading
 
+    /// How many live answers a prompt has: a count query, no rows fetched.
+    private static func fetchAnswerCount(promptId: UUID) async throws -> Int {
+        let response = try await supabase.from("posts")
+            .select("id", head: true, count: .exact)
+            .eq("daily_prompt_id", value: promptId.uuidString)
+            .eq("status", value: "live")
+            .execute()
+        return response.count ?? 0
+    }
+
     private func loadPromptData() async {
         // Load responses for the active prompt
         do {
@@ -216,7 +226,9 @@ struct DailyPromptFeedView: View {
                 .limit(50)
                 .execute()
                 .value
-            answerCount = responses.count
+            // The real number of answers, not the number of rows fetched
+            // (which stops at 50). Same count the Feed's prompt card shows.
+            answerCount = (try? await Self.fetchAnswerCount(promptId: prompt.id)) ?? responses.count
 
             // Load past prompts for the archive
             let pastPrompts: [DailyPrompt] = try await supabase.from("daily_prompts")
@@ -242,7 +254,7 @@ struct DailyPromptFeedView: View {
                 archiveItems.append(PromptArchive(
                     question: past.question,
                     date: dateLabel,
-                    answerCount: pastResponses.count,
+                    answerCount: (try? await Self.fetchAnswerCount(promptId: past.id)) ?? pastResponses.count,
                     posts: pastResponses
                 ))
             }

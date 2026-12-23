@@ -487,6 +487,7 @@ struct PostCard: View {
                 score: post.score,
                 upvoteCount: post.upvoteCount,
                 downvoteCount: post.downvoteCount,
+                targetId: post.id,
                 onUpvote: { castVote(1) },
                 onDownvote: { castVote(-1) },
                 onClear: { clearVote() }
