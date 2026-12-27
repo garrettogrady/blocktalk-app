@@ -382,6 +382,7 @@ struct BlockTalkApp: App {
             if ProcessInfo.processInfo.arguments.contains("-feedDemoDiscover") { appState.selectedTab = 2 }
             if ProcessInfo.processInfo.arguments.contains("-feedDemoYou") { appState.selectedTab = 3 }
             if ProcessInfo.processInfo.arguments.contains("-feedDemoDrop") { appState.selectedTab = 1 }
+            if ProcessInfo.processInfo.arguments.contains("-feedDemoMapFocus") { appState.selectedTab = 1 }
             // Standing in the home neighborhood, so the compose bar is there to tap.
             appState.physicalNeighborhood = FeedDemo.home
             appState.hasResolvedInitialNeighborhood = true

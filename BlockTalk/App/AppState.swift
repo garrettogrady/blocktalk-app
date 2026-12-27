@@ -55,9 +55,16 @@ final class AppState {
     var composeDraftImage: UIImage?
     /// Signal the Map to auto-enter drop mode (set when compose switches to pin mode)
     var pendingPinPlacement = false
-    /// Set by "View on map" on a street-comment detail: the Map tab centers on this
-    /// pin and opens its detail, then clears it.
+    /// Set by anything that shows a post's spot (the small map on a post, the pin
+    /// chip, "View on map"): the Map tab centers on this pin and marks it, then
+    /// clears this.
     var focusPin: Pin?
+
+    /// Go to the Map tab, centered on this pin with the pin marked.
+    func showOnMap(_ pin: Pin) {
+        focusPin = pin
+        selectedTab = 1
+    }
 
     /// Debug: force the splash to lead into onboarding (bypasses the
     /// returning-user skip) so "Replay onboarding" can show the full flow.

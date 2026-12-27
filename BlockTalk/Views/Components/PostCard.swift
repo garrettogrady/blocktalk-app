@@ -85,6 +85,16 @@ struct PostCard: View {
     private var isBusinessTagged: Bool { streetPin?.placeName != nil }
     private var tagColor: Color { isBusinessTagged ? Color.btHouse : Color.btLime }
 
+    /// On the opened post, anything that shows the post's spot (the small map,
+    /// the pin chip on a photo, the place label, the corner badge) opens the
+    /// real map on that pin. In a feed those taps belong to the card.
+    private var jumpsToMap: Bool {
+        expandedText && !isPreview && !pending && streetPin != nil
+    }
+    private func jumpToMap() {
+        if let pin = streetPin { appState.showOnMap(pin) }
+    }
+
     /// Whether the full-width map snippet is showing (street comment, not a photo).
     private var showsMapSnippet: Bool {
         streetPin != nil && !isPreview && showStreetMap && !hasPhoto
@@ -145,6 +155,10 @@ struct PostCard: View {
             .background(Color.btLime)
             .clipShape(Capsule())
             .padding(BTSpacing.sm)
+            .contentShape(Rectangle())
+            .gesture(jumpsToMap ? TapGesture().onEnded { jumpToMap() } : nil)
+            .accessibilityAddTraits(jumpsToMap ? .isButton : [])
+            .accessibilityHint(jumpsToMap ? "Opens the map at this spot" : "")
         }
     }
 
@@ -234,7 +248,7 @@ struct PostCard: View {
                 Map(initialPosition: .region(MKCoordinateRegion(
                     center: pin.coordinate,
                     span: MKCoordinateSpan(latitudeDelta: 0.0022, longitudeDelta: 0.0019)
-                )), interactionModes: expandedText ? .zoom : []) {
+                )), interactionModes: []) {
                     Annotation("", coordinate: pin.coordinate) {
                         // Business-tagged pins carry their category glyph (dumbbell,
                         // fork, cup…) so the map reads by type — matches the map tab.
@@ -262,11 +276,27 @@ struct PostCard: View {
                 .overlay(alignment: .topLeading) {
                     if isBusinessTagged { businessMapBanner }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if jumpsToMap { MapOpenHint().padding(BTSpacing.sm) }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: BTRadius.md))
                 .overlay(RoundedRectangle(cornerRadius: BTRadius.md).stroke(Color.btLine, lineWidth: 1))
-                // In detail, allow pinch-zoom so you can zoom in until street names
-                // appear; in the feed the snippet stays static (the card owns the tap).
-                .allowsHitTesting(expandedText)
+                // The snippet is a picture, never a pannable map: a small map
+                // inside a scrolling page fights the scroll (the old pinch-zoom
+                // here didn't respond). In a feed the card owns the tap.
+                .allowsHitTesting(false)
+                // On the opened post the whole snippet is one tap target that
+                // opens the real map, centered on this pin with the pin marked.
+                .overlay {
+                    if jumpsToMap {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { jumpToMap() }
+                            .accessibilityElement()
+                            .accessibilityLabel("Open the map at this spot")
+                            .accessibilityAddTraits(.isButton)
+                    }
+                }
             }
 
             // Optional image — renders ABOVE the body to match the mock
@@ -278,7 +308,13 @@ struct PostCard: View {
                         .frame(maxHeight: 380)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .topLeading) {
-                            if isBusinessTagged { businessMapBanner }
+                            if isBusinessTagged {
+                                businessMapBanner
+                                    .contentShape(Rectangle())
+                                    .gesture(jumpsToMap ? TapGesture().onEnded { jumpToMap() } : nil)
+                                    .accessibilityAddTraits(jumpsToMap ? .isButton : [])
+                                    .accessibilityHint(jumpsToMap ? "Opens the map at this spot" : "")
+                            }
                         }
                         .overlay(alignment: .bottomLeading) { photoPinChip }
                         .cornerRadius(BTRadius.md)
@@ -439,11 +475,20 @@ struct PostCard: View {
                     // A tagged business shows its chip only when no map/photo is present to
                     // carry the blue place label (else it's redundant). Plain corner
                     // comments show the corner badge.
-                    if let place = streetPin?.placeName, !carriesBusinessOverlay {
-                        businessChip(place, symbol: streetPin?.placeSymbol ?? "mappin.circle.fill")
-                    } else if !isBusinessTagged, let corner = streetPin?.cornerName ?? cornerName {
-                        PinBadge(cornerName: corner)
+                    Group {
+                        if let place = streetPin?.placeName, !carriesBusinessOverlay {
+                            businessChip(place, symbol: streetPin?.placeSymbol ?? "mappin.circle.fill")
+                        } else if !isBusinessTagged, let corner = streetPin?.cornerName ?? cornerName {
+                            PinBadge(cornerName: corner)
+                        }
                     }
+                    // Small chip, finger-sized target.
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .gesture(jumpsToMap ? TapGesture().onEnded { jumpToMap() } : nil)
+                    .padding(.vertical, -8)
+                    .accessibilityAddTraits(jumpsToMap ? .isButton : [])
+                    .accessibilityHint(jumpsToMap ? "Opens the map at this spot" : "")
 
                     if pending {
                         pendingPill

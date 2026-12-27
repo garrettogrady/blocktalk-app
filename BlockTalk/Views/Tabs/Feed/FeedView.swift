@@ -195,7 +195,8 @@ struct FeedView: View {
                             LazyVStack(spacing: 0) {
                                 ForEach(dbPosts) { post in
                                     // In All NYC every post says where it is from.
-                                    if appState.feedScope == .city, let place = placeName(for: post) {
+                                    // Tapping the name opens that neighborhood's feed.
+                                    if appState.feedScope == .city, let place = placeNeighborhood(for: post) {
                                         placeLabel(place)
                                     }
                                     NavigationLink(value: post) {
@@ -654,23 +655,37 @@ struct FeedView: View {
         appState.feedScope = .city
     }
 
-    private func placeName(for post: Post) -> String? {
-        if let n = neighborhoodCache.neighborhood(id: post.neighborhoodId) { return n.name }
+    private func placeNeighborhood(for post: Post) -> Neighborhood? {
+        if let n = neighborhoodCache.neighborhood(id: post.neighborhoodId) { return n }
         #if DEBUG
-        if FeedDemo.isOn { return FeedDemo.neighborhood(id: post.neighborhoodId)?.name }
+        if FeedDemo.isOn { return FeedDemo.neighborhood(id: post.neighborhoodId) }
         #endif
         return nil
     }
 
-    private func placeLabel(_ name: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: "mappin").font(.system(size: 9, weight: .semibold))
-            Text(name.uppercased()).font(BTFont.monoBold(size: 10)).tracking(0.6)
+    /// The neighborhood a post in All NYC is from. A button: it switches the
+    /// feed to that neighborhood (the header switches back to All NYC).
+    private func placeLabel(_ neighborhood: Neighborhood) -> some View {
+        Button {
+            show(neighborhood)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "mappin").font(.system(size: 9, weight: .semibold))
+                Text(neighborhood.name.uppercased()).font(BTFont.monoBold(size: 10)).tracking(0.6)
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(Color.btLime)
+            // Taller than it looks, so it is easy to hit without moving the layout.
+            .padding(.vertical, 10)
+            .padding(.trailing, BTSpacing.md)
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(Color.btLime)
+        .buttonStyle(.plain)
+        .padding(.vertical, -10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, BTSpacing.lg)
         .padding(.top, BTSpacing.md)
+        .accessibilityLabel("\(neighborhood.name). Open this neighborhood's feed")
     }
 
     // MARK: - Helpers

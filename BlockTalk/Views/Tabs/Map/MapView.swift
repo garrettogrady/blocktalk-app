@@ -36,6 +36,13 @@ struct MapTabView: View {
     @State private var selectedPinDetail: PinDetailItem?
     /// A business with several posts: tapping its marker lists them all.
     @State private var selectedPlace: PlaceGroup?
+    /// The pin the person arrived for (from a post's map, pin chip or "View on
+    /// map"). Drawn larger with its name while every other pin fades back, so it
+    /// can't be lost among its neighbors. Stays through panning and zooming;
+    /// cleared by tapping another pin, tapping empty map, or leaving the tab.
+    @State private var highlightedPin: Pin?
+    /// The post to list first when a highlighted business marker is opened.
+    @State private var placeFeaturedPinId: UUID?
     /// "Say something about X" was tapped in that list; compose opens once the
     /// list has finished dismissing (two presentations can't overlap).
     @State private var pendingPlaceCompose: TaggedPlace?
@@ -122,7 +129,7 @@ struct MapTabView: View {
                 // names the tapped neighborhood.
 
                 // Pin annotations (bundled samples + anything created this session)
-                ForEach(singlePins) { pin in
+                ForEach(singlePins.filter { $0.id != highlightedPin?.id }) { pin in
                     Annotation("", coordinate: pin.coordinate) {
                         // Route 2: business-tagged pins are house-blue with their
                         // category glyph; plain corners stay lime dots.
@@ -133,8 +140,9 @@ struct MapTabView: View {
                             // you're placing is the only thing that stands out.
                             intensity: viewModel.isDropMode ? 0 : pinIntensity(for: pin)
                         )
-                        .opacity(viewModel.isDropMode ? 0.3 : 1)
+                        .opacity(otherPinOpacity)
                         .onTapGesture {
+                            highlightedPin = nil
                             openPinDetail(pin)
                         }
                     }
@@ -142,13 +150,40 @@ struct MapTabView: View {
 
                 // A business with 2+ posts: ONE marker with a count (the pins sit
                 // on the same coordinate, so separate dots would hide each other).
-                ForEach(groupedPlaces) { group in
+                ForEach(groupedPlaces.filter { !isHighlighted($0) }) { group in
                     Annotation(group.name, coordinate: group.coordinate) {
                         PlaceGroupMarker(symbol: group.symbol, count: group.pins.count)
-                            .opacity(viewModel.isDropMode ? 0.3 : 1)
+                            .opacity(otherPinOpacity)
                             .onTapGesture {
+                                highlightedPin = nil
+                                placeFeaturedPinId = nil
                                 selectedPlace = group
                             }
+                    }
+                }
+
+                // The pin the person came for, declared after the others so it
+                // draws over them: a lone pin, or the counted marker of the
+                // business it belongs to.
+                if let pin = highlightedPin, !viewModel.isDropMode {
+                    if let group = groupedPlaces.first(where: isHighlighted) {
+                        Annotation("", coordinate: group.coordinate) {
+                            HighlightedPinMarker(tint: .btHouse, symbol: group.symbol,
+                                                 count: group.pins.count, label: group.name)
+                                .onTapGesture {
+                                    // The list opens with the post they came from first.
+                                    placeFeaturedPinId = pin.id
+                                    selectedPlace = group
+                                }
+                        }
+                    } else if singlePins.contains(where: { $0.id == pin.id }) {
+                        Annotation("", coordinate: pin.coordinate) {
+                            HighlightedPinMarker(
+                                tint: pin.placeName != nil ? .btHouse : .btLime,
+                                symbol: pin.placeName != nil ? (pin.placeSymbol ?? "mappin.circle.fill") : nil,
+                                label: pin.placeName ?? pin.cornerName)
+                                .onTapGesture { openPinDetail(pin) }
+                        }
                     }
                 }
 
@@ -204,6 +239,7 @@ struct MapTabView: View {
             // reticle so the next entry starts clean instead of from stale state.
             .onChange(of: viewModel.isDropMode) { _, dropping in
                 if dropping {
+                    highlightedPin = nil
                     // No-GPS entry draws the reticle at a default screen point;
                     // give it a coordinate now rather than waiting for a pan.
                     if pendingReticleTarget == nil, reticleCoord == nil, let pt = reticlePoint {
@@ -219,6 +255,12 @@ struct MapTabView: View {
                 guard !viewModel.isDropMode,
                       let coord = proxy.convert(screenPoint, from: .local),
                       !isNearPin(coord) else { return }
+                // With a pin marked, the first tap on empty map only puts the
+                // map back to normal; it doesn't also select a neighborhood.
+                if highlightedPin != nil {
+                    highlightedPin = nil
+                    return
+                }
                 handleTap(at: coord)
             }
             }
@@ -563,7 +605,8 @@ struct MapTabView: View {
                 // Pin detail draws the corner map + business (house-blue) / corner
                 // (lime) color straight from the pin — the corner context a plain
                 // PostDetailView drops. PinDetailView owns its title + share.
-                PinDetailView(pin: detail.pin, post: detail.post)
+                PinDetailView(pin: detail.pin, post: detail.post,
+                              onShowOnMap: { selectedPinDetail = nil })
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) {
                             Button {
@@ -593,20 +636,27 @@ struct MapTabView: View {
                         name: group.name, category: group.category, symbol: group.symbol,
                         latitude: group.coordinate.latitude, longitude: group.coordinate.longitude)
                     selectedPlace = nil
-                } : nil)
+                } : nil,
+                featuredPinId: placeFeaturedPinId,
+                onShowOnMap: { selectedPlace = nil })
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
         // Coming back to the Map tab picks up pins dropped since it was built.
         .onChange(of: appState.selectedTab) { _, tab in
-            if tab == 1 { Task { await viewModel.loadAllPins() } }
+            if tab == 1 {
+                Task { await viewModel.loadAllPins() }
+            } else {
+                // Leaving the map ends the "this is the one you came for" marking.
+                highlightedPin = nil
+            }
         }
         // Fires when the flag flips while the Map tab is already alive.
         .onChange(of: appState.pendingPinPlacement) { _, pending in
             if pending { enterDropFromCompose() }
         }
-        // "View on map" from a street-comment detail — center on the pin + open it.
+        // A post's map, pin chip or "View on map": center on the pin and mark it.
         // Observe the pin's id (UUID is Equatable; Pin is not) — onChange requires it.
         .onChange(of: appState.focusPin?.id) { _, _ in
             if let pin = appState.focusPin { goToPin(pin) }
@@ -647,6 +697,25 @@ struct MapTabView: View {
             centerOnUserIfNeeded()
             await viewModel.loadNeighborhoods()
             await viewModel.loadAllPins()
+            #if DEBUG
+            // Simulator demo: arrive as if from a post's map, with one pin marked.
+            // Add -feedDemoMapFocusPlace for a business, or -feedDemoMapFocusGroup
+            // for a business with several posts. Falls back to a sample corner.
+            if FeedDemo.isOn, ProcessInfo.processInfo.arguments.contains("-feedDemoMapFocus") {
+                let args = ProcessInfo.processInfo.arguments
+                var pin: Pin?
+                if args.contains("-feedDemoMapFocusGroup") {
+                    pin = groupedPlaces.first?.pins.last
+                } else if args.contains("-feedDemoMapFocusPlace") {
+                    pin = singlePins.first { $0.placeName != nil }
+                } else {
+                    pin = singlePins.first { $0.placeName == nil && $0.cornerName != nil }
+                }
+                goToPin(pin ?? Pin(id: UUID(), userId: FeedDemo.user.id,
+                                   latitude: 40.7186, longitude: -73.9898,
+                                   cornerName: "Delancey & Allen", neighborhoodId: FeedDemo.home.id))
+            }
+            #endif
         }
     }
 
@@ -689,9 +758,10 @@ struct MapTabView: View {
             center: pin.coordinate,
             span: MKCoordinateSpan(latitudeDelta: 0.004, longitudeDelta: 0.003))
         withAnimation(.easeInOut(duration: 0.45)) { cameraPosition = .region(region) }
-        // Fly to the pin and leave the user ON the map (its pulsing marker is right
-        // there to tap) — don't auto-open the detail sheet, which would defeat the
-        // whole point of "View on map".
+        // Fly to the pin and leave the user ON the map — don't auto-open the
+        // detail sheet, which would cover the map they came to see. The pin is
+        // marked (larger, named, the rest faded) so it's the obvious one to tap.
+        highlightedPin = pin
         appState.focusPin = nil
     }
 
@@ -1265,9 +1335,24 @@ struct MapTabView: View {
     /// whose street comment was deleted this session, deduped by id.
     private var visiblePins: [Pin] {
         var seen = Set<UUID>()
-        return (viewModel.pins + localContent.pins).filter { pin in
+        // The marked pin is included even if the map's own fetch hasn't
+        // returned it yet, so there is always a marker to show.
+        return (viewModel.pins + localContent.pins + [highlightedPin].compactMap { $0 }).filter { pin in
             !edits.deletedPinIds.contains(pin.id) && seen.insert(pin.id).inserted
         }
+    }
+
+    /// Whether the marked pin is one of this business's posts.
+    private func isHighlighted(_ group: PlaceGroup) -> Bool {
+        guard let id = highlightedPin?.id else { return false }
+        return group.pins.contains { $0.id == id }
+    }
+
+    /// Every pin except the marked one: faded while dropping a pin, and while
+    /// one pin is marked, so that one stands out.
+    private var otherPinOpacity: Double {
+        if viewModel.isDropMode { return 0.3 }
+        return highlightedPin != nil ? 0.38 : 1
     }
 
     /// Businesses with 2+ posts, drawn as one counted marker each.
@@ -1377,6 +1462,117 @@ struct PulsatingPinView: View {
         guard level > 0.001, !isPulsing else { return }
         withAnimation(.easeOut(duration: 2.2).repeatForever(autoreverses: false)) {
             isPulsing = true
+        }
+    }
+}
+
+// MARK: - The marked pin
+
+/// The pin (or counted business marker) the person arrived for: larger, ringed,
+/// with a slow breathing halo and its corner or place name above it. The same
+/// treatment in lime for a corner and house-blue for a business, with or
+/// without a count.
+struct HighlightedPinMarker: View {
+    var tint: Color = .btLime
+    /// SF Symbol for a business; nil for a plain corner dot.
+    var symbol: String? = nil
+    /// Set for a business with several posts: draws the counted capsule.
+    var count: Int? = nil
+    var label: String? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var breathing = false
+
+    /// Height of the label block. Mirrored by an empty block below the marker so
+    /// the marker's center, not the stack's, sits on the coordinate.
+    private let labelBlock: CGFloat = 32
+
+    var body: some View {
+        VStack(spacing: 0) {
+            nameLabel.frame(height: labelBlock, alignment: .bottom)
+            marker.frame(width: 64, height: 56)
+            Color.clear.frame(height: labelBlock)
+        }
+        .contentShape(Rectangle())
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                breathing = true
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var accessibilityText: String {
+        let what = count.map { "\($0) posts" } ?? "The post you came from"
+        return [label, what].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    @ViewBuilder private var nameLabel: some View {
+        if let label, !label.isEmpty {
+            VStack(spacing: -1) {
+                Text(label.uppercased())
+                    .font(BTFont.monoBold(size: 10))
+                    .tracking(0.5)
+                    .foregroundStyle(Color.btBg)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(tint, in: RoundedRectangle(cornerRadius: 6))
+                    .frame(maxWidth: 220)
+                    .shadow(color: .black.opacity(0.6), radius: 6, y: 3)
+                Image(systemName: "arrowtriangle.down.fill")
+                    .font(.system(size: 8))
+                    .foregroundStyle(tint)
+            }
+            .fixedSize()
+        }
+    }
+
+    private var marker: some View {
+        ZStack {
+            // Soft halo
+            Circle()
+                .fill(RadialGradient(colors: [tint.opacity(0.36), tint.opacity(0.12), tint.opacity(0)],
+                                     center: .center, startRadius: 0, endRadius: 30))
+                .frame(width: 60, height: 60)
+                .scaleEffect(breathing ? 1.12 : 0.94)
+
+            if let count {
+                HStack(spacing: 4) {
+                    Image(systemName: symbol ?? "mappin.circle.fill")
+                        .font(.system(size: 12, weight: .bold))
+                    Text("\(count)")
+                        .font(BTFont.monoBold(size: 14))
+                }
+                .foregroundStyle(Color.btBg)
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(tint, in: Capsule())
+                .overlay(Capsule().stroke(Color.btBg, lineWidth: 3).padding(-1.5))
+                .overlay(Capsule().stroke(tint.opacity(0.8), lineWidth: 2).padding(-5))
+                .shadow(color: tint.opacity(0.7), radius: 7)
+            } else {
+                let core: CGFloat = symbol != nil ? 24 : 18
+                Circle()
+                    .stroke(tint.opacity(0.8), lineWidth: 2)
+                    .frame(width: core + 16, height: core + 16)
+                    .scaleEffect(breathing ? 1.08 : 1)
+                Circle()
+                    .fill(tint)
+                    .frame(width: core, height: core)
+                    .overlay {
+                        if let symbol {
+                            Image(systemName: symbol)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Color.btBg)
+                        }
+                    }
+                    .overlay(Circle().stroke(Color.btBg, lineWidth: 3).padding(-1.5))
+                    .shadow(color: tint.opacity(0.75), radius: 7)
+            }
         }
     }
 }

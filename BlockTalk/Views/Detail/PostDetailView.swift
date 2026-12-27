@@ -55,8 +55,7 @@ struct PostDetailView: View {
     private func viewOnMapButton(_ pin: Pin) -> some View {
         let accent = pin.placeName != nil ? Color.btHouse : Color.btLime
         return Button {
-            appState.focusPin = pin
-            appState.selectedTab = 1
+            appState.showOnMap(pin)
         } label: {
             HStack(spacing: BTSpacing.sm) {
                 Image(systemName: "map.fill").font(.system(size: 13))

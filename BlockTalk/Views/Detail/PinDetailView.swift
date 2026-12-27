@@ -7,6 +7,10 @@ struct PinDetailView: View {
     /// Other posts tagged to the same business, when this thread was opened from
     /// that business's list. Shows a row that leads back to the list.
     var morePostsAtPlace: Int = 0
+    /// Closes whatever sheet this thread is in. When set, tapping the small map
+    /// at the top closes the sheet and lands on the real map, centered on this
+    /// pin with the pin marked (the small map itself can't be panned).
+    var onShowOnMap: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
@@ -176,6 +180,23 @@ struct PinDetailView: View {
                 .padding(BTSpacing.md)
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if onShowOnMap != nil { MapOpenHint().padding(BTSpacing.md) }
+        }
+        // The whole snippet is one tap target that opens the real map.
+        .overlay {
+            if let onShowOnMap {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        appState.showOnMap(pin)
+                        onShowOnMap()
+                    }
+                    .accessibilityElement()
+                    .accessibilityLabel("Open the map at this spot")
+                    .accessibilityAddTraits(.isButton)
+            }
+        }
     }
 
     // MARK: - Reply Compose Bar
@@ -333,6 +354,20 @@ struct PlaceGroup: Identifiable {
 }
 
 /// Map marker for a business with several posts: its glyph plus the count.
+/// Small corner badge on a post's map snippet: tapping the snippet opens the
+/// real map. Shared by the feed-opened post and the pin thread.
+struct MapOpenHint: View {
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(Color.btText)
+            .frame(width: 28, height: 28)
+            .background(Color.black.opacity(0.6), in: Circle())
+            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+}
+
 struct PlaceGroupMarker: View {
     let symbol: String
     let count: Int
@@ -373,6 +408,12 @@ struct PlacePostsView: View {
     let group: PlaceGroup
     /// Nil hides the "Say something" bar (you can only post where you are).
     var onAddPost: (() -> Void)?
+    /// The post the person came to the map for, when this list was opened from
+    /// that post's marked marker: listed first and labelled.
+    var featuredPinId: UUID? = nil
+    /// Closes this sheet; passed on to each thread so its small map can open
+    /// the real one.
+    var onShowOnMap: (() -> Void)? = nil
 
     @Environment(LocalContentStore.self) private var localContent
     @Environment(BlockStore.self) private var blockStore
@@ -382,8 +423,25 @@ struct PlacePostsView: View {
     @State private var isLoading = true
     @State private var failed = false
 
+    /// Newest first, except that the post the person came from leads the list.
     private var visiblePosts: [Post] {
-        posts.filter { !blockStore.isBlocked($0.userId) }
+        let shown = posts.filter { !blockStore.isBlocked($0.userId) }
+        guard let featuredPinId,
+              let index = shown.firstIndex(where: { $0.pinId == featuredPinId }) else { return shown }
+        var reordered = shown
+        reordered.insert(reordered.remove(at: index), at: 0)
+        return reordered
+    }
+
+    private var cameFromLabel: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .bold))
+            Text("THE POST YOU CAME FROM").font(BTFont.monoBold(size: 10)).tracking(0.6)
+        }
+        .foregroundStyle(Color.btHouse)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, BTSpacing.lg)
+        .padding(.top, BTSpacing.md)
     }
 
     var body: some View {
@@ -405,6 +463,9 @@ struct PlacePostsView: View {
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(visiblePosts) { post in
+                            if featuredPinId != nil, post.pinId == featuredPinId {
+                                cameFromLabel
+                            }
                             NavigationLink(value: post) {
                                 // The header already names the place and the map
                                 // is one swipe away, so no per-row mini-map.
@@ -437,7 +498,8 @@ struct PlacePostsView: View {
         }
         .navigationDestination(for: Post.self) { post in
             if let pin = group.pins.first(where: { $0.id == post.pinId }) {
-                PinDetailView(pin: pin, post: post, morePostsAtPlace: max(visiblePosts.count - 1, 0))
+                PinDetailView(pin: pin, post: post, morePostsAtPlace: max(visiblePosts.count - 1, 0),
+                              onShowOnMap: onShowOnMap)
             }
         }
         .task { await load() }
