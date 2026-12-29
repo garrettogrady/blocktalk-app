@@ -5,6 +5,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         print("[Push] AppDelegate didFinishLaunching")
         print("[Push] isRegisteredForRemoteNotifications = \(application.isRegisteredForRemoteNotifications)")
+        // Before anything that reports: PostHog drops every event sent ahead of
+        // setup, and the token callback can land before the first frame.
+        Analytics.setup()
         // Must be set before launch finishes, or the tap that launched the app
         // from a push is never delivered to didReceive.
         UNUserNotificationCenter.current().delegate = pushManager
@@ -264,7 +267,6 @@ struct BlockTalkApp: App {
                 UNUserNotificationCenter.current().delegate = pushManager
                 pushManager.appState = appState
                 pushManager.checkPermission()
-                Analytics.setup()
                 await restoreSession()
             }
             .onChange(of: appState.stage) { old, stage in
