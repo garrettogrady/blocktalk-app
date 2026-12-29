@@ -101,6 +101,13 @@ enum Analytics {
         PostHogSDK.shared.capture("push_registration_failed", properties: ["error": error])
     }
 
+    static func pushTokenMissing(isRegistered: Bool, permission: String) {
+        PostHogSDK.shared.capture("push_token_missing", properties: [
+            "is_registered": isRegistered,
+            "permission": permission,
+        ])
+    }
+
     static func pushSoftAskShown() {
         PostHogSDK.shared.capture("push_soft_ask_shown")
     }

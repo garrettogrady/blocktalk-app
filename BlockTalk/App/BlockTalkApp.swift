@@ -19,6 +19,24 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                 UIApplication.shared.registerForRemoteNotifications()
             }
         }
+        // Still nothing: iOS can quietly skip the token callback (seen on reinstalls),
+        // so tear the registration down and start a clean one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) {
+            if pushManager.hasToken { return }
+            print("[Push] No token after 8s — forcing a clean re-registration")
+            UIApplication.shared.unregisterForRemoteNotifications()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        }
+        // Last look, so a phone that never gets a token shows up in PostHog.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20.0) {
+            if pushManager.hasToken { return }
+            Analytics.pushTokenMissing(
+                isRegistered: UIApplication.shared.isRegisteredForRemoteNotifications,
+                permission: "\(pushManager.permissionState)"
+            )
+        }
         return true
     }
 
