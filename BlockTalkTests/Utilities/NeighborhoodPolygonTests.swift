@@ -143,8 +143,10 @@ final class NeighborhoodPolygonLookupTests: XCTestCase {
         let all = NeighborhoodPolygonLoader.load()
         XCTAssertEqual(NeighborhoodPolygon.named("Lower East Side", in: all)?.name, "Lower East Side")
         XCTAssertEqual(NeighborhoodPolygon.named("lower east side", in: all)?.name, "Lower East Side")
-        // Supabase says "Flatiron"; the bundle says "Flatiron District".
-        XCTAssertEqual(NeighborhoodPolygon.named("Flatiron", in: all)?.name, "Flatiron District")
+        // The bundle uses the database spelling; the old one still resolves.
+        XCTAssertEqual(NeighborhoodPolygon.named("Flatiron", in: all)?.name, "Flatiron")
+        XCTAssertEqual(NeighborhoodPolygon.named("Flatiron District", in: all)?.name, "Flatiron")
+        XCTAssertEqual(NeighborhoodPolygon.named("NoLita", in: all)?.name, "NoLita")
         XCTAssertNil(NeighborhoodPolygon.named("Narnia", in: all))
     }
 

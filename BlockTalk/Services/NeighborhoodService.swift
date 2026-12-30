@@ -11,10 +11,10 @@ struct NeighborhoodService {
             .value
     }
 
-    /// Bundled polygon names that differ from the Supabase neighborhood name by
-    /// actual words (casing is already handled by the case-insensitive lookup).
-    /// Without this, a user standing there resolves to nothing and gets stuck on
-    /// "finding your neighborhood…". Verified list: only "Flatiron District" today.
+    /// Old spellings that map to the Supabase neighborhood name. The app's own
+    /// list and outlines now use the database spelling ("Flatiron", "NoLita"),
+    /// so nothing bundled needs this any more. It stays so a name saved by an
+    /// older build (recent neighborhoods, drafts) still finds its row.
     static let polygonNameAliases: [String: String] = [
         "Flatiron District": "Flatiron",
     ]

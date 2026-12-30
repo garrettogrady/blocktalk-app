@@ -72,9 +72,13 @@ struct NeighborhoodPickerView: View {
                 // that DO exist in the DB work without a second lookup.
                 let service = NeighborhoodService()
                 if let fetched = try? await service.fetchAll(), !fetched.isEmpty {
-                    let byName = Dictionary(fetched.map { ($0.name, $0) }, uniquingKeysWith: { _, b in b })
+                    // Match on NeighborhoodService.key, never the raw name: the
+                    // list says "Flatiron District" / "Nolita", the table says
+                    // "Flatiron" / "NoLita". A raw match left those rows with a
+                    // made-up ID, so the feed opened from here came up empty.
+                    let byKey = Dictionary(fetched.map { (NeighborhoodService.key($0.name), $0) }, uniquingKeysWith: { _, b in b })
                     neighborhoods = neighborhoods.map { local in
-                        byName[local.name] ?? local
+                        byKey[NeighborhoodService.key(local.name)] ?? local
                     }
                 }
             }

@@ -59,14 +59,10 @@ struct NeighborhoodPolygon: Identifiable {
                                    longitudeDelta: (maxLng - minLng) + 2 * padLng))
     }
 
-    /// The bundled polygon for a Supabase neighborhood name, translating the
-    /// few names that differ ("Flatiron" is "Flatiron District" in the bundle).
-    static func named(_ dbName: String, in polygons: [NeighborhoodPolygon]) -> NeighborhoodPolygon? {
-        if let exact = polygons.first(where: { $0.name.caseInsensitiveCompare(dbName) == .orderedSame }) {
-            return exact
-        }
-        let aliased = NeighborhoodService.polygonNameAliases.first { $0.value.caseInsensitiveCompare(dbName) == .orderedSame }?.key
-        return aliased.flatMap { a in polygons.first { $0.name == a } }
+    /// The bundled polygon for a neighborhood name, however it is spelled
+    /// (casing, or an old spelling such as "Flatiron District").
+    static func named(_ name: String, in polygons: [NeighborhoodPolygon]) -> NeighborhoodPolygon? {
+        polygons.first { NeighborhoodService.sameNeighborhood($0.name, name) }
     }
 
     /// Shortest distance from a point to any edge of any ring, in meters.
