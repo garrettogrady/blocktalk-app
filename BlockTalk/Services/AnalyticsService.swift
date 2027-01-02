@@ -7,6 +7,11 @@ enum Analytics {
         // Fatal crashes are saved to disk and sent as $exception events on the next launch.
         // Disabled automatically while a debugger is attached, so test from the home screen.
         config.errorTrackingConfig.autoCapture = true
+        // Off: PostHog (3.69+) swizzles the app delegate's push callbacks for its own
+        // Workflows push. Under SwiftUI's delegate adaptor that swallows the APNs token,
+        // so our AppDelegate never gets it and the phone never gets a device_tokens row.
+        config.capturePushNotificationSubscriptions = false
+        config.capturePushNotificationOpened = false
         PostHogSDK.shared.setup(config)
     }
 

@@ -974,7 +974,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = BlockTalk/BlockTalk.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = H2ZR82JW28;
 				INFOPLIST_FILE = BlockTalk/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -995,7 +995,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = BlockTalk/BlockTalk.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = H2ZR82JW28;
 				INFOPLIST_FILE = BlockTalk/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1137,8 +1137,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/PostHog/posthog-ios.git";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 3.0.0;
+				kind = exactVersion;
+				version = 3.69.3;
 			};
 		};
 		90F1F5DFE93E0B471F6B3018 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
